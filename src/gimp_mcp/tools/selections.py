@@ -131,7 +131,7 @@ img.select_item(op, drw)
 # subject region (a bbox, or the current selection) and we build a trimap by shrink/grow
 # (fg core 255 / unknown band 128 / bg 0), hand it to SIOX, and load the refined matte as
 # the selection. NOT one-click subject DETECTION (GIMP has no saliency model) — it refines
-# a rough hint, beating colour-select on non-flat / soft-edged backgrounds.
+# a rough hint, beating color-select on non-flat / soft-edged backgrounds.
 _FOREGROUND_SELECT_CODE = """
 img = find_image(args.get("image"))
 drw = find_drawable(args.get("image"), args.get("layer"))
@@ -416,7 +416,7 @@ def register(mcp, ctx) -> None:
         """Edge-aware SUBJECT selection via SIOX/matting
         (gimp-drawable-foreground-extract). Refines a ROUGH hint into a clean
         foreground selection — good for hair/soft/complex edges and backgrounds that
-        AREN'T a flat colour (where cutout_color / select_by_color fail). It is
+        AREN'T a flat color (where cutout_color / select_by_color fail). It is
         SEMI-automatic: it needs a rough hint and does NOT auto-detect the subject.
 
         Rough hint: pass a bounding box `x, y, w, h` roughly around the subject, OR

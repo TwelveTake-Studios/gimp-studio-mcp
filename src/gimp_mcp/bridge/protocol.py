@@ -272,6 +272,66 @@ def _gimp_3x_config_dirs(base: str) -> list[str]:
     return [full for _ver, full in found]
 
 
+def pid_alive(pid) -> bool | None:
+    """True if a process with this id is running, False if not, None if unknown."""
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return None
+    if pid <= 0:
+        return None
+    if os.name == "nt":
+        return _pid_alive_windows(pid)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return None
+    return True
+
+
+def _pid_alive_windows(pid: int) -> bool | None:
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    kernel32.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    handle = kernel32.OpenProcess(0x1000, False, pid)
+    if not handle:
+        err = ctypes.get_last_error()
+        if err == 5:
+            return True
+        if err == 87:
+            return False
+        return None
+    try:
+        code = wintypes.DWORD()
+        if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+            return None
+        return code.value == 259
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def endpoint_is_live(path: str) -> bool:
+    """False when the file is missing or names a GIMP process that is no longer running."""
+    try:
+        info = read_endpoint_file(path)
+    except FileNotFoundError:
+        return False
+    except (OSError, ValueError):
+        return True
+    if not isinstance(info, dict):
+        return True
+    return pid_alive(info.get("pid")) is not False
+
+
 def gimp_user_dir() -> str:
     """Best-effort per-user GIMP 3.x config dir, computed WITHOUT importing gi.
 
@@ -282,12 +342,13 @@ def gimp_user_dir() -> str:
     *running* GIMP used. We can't import gi here (stdlib-only), so we discover it:
     prefer the 3.x dir whose endpoint file is freshest (the live GIMP that most
     recently published one), then the highest-version 3.x dir, then a ``3.0``
-    fallback so a clean machine still resolves. (``GIMP3_DIRECTORY`` and an explicit
+    fallback so a clean machine still resolves. An endpoint file left by a GIMP that
+    is no longer running does not count. (``GIMP3_DIRECTORY`` and an explicit
     ``GIMP_MCP_ENDPOINT_FILE`` still override this upstream.)
     """
     base = _gimp_config_base()
     dirs = _gimp_3x_config_dirs(base)
-    with_ep = [d for d in dirs if os.path.exists(os.path.join(d, ENDPOINT_FILENAME))]
+    with_ep = [d for d in dirs if endpoint_is_live(os.path.join(d, ENDPOINT_FILENAME))]
     if with_ep:
         return max(with_ep, key=lambda d: os.path.getmtime(os.path.join(d, ENDPOINT_FILENAME)))
     if dirs:

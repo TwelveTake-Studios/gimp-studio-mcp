@@ -12,9 +12,9 @@ Tools:
   - trim_to_content       autocrop to the artwork's alpha bbox (+ padding)
   - white_underbase       core DTF: white ink layer below art, choked
   - edge_choke / edge_spread   shrink/grow the art's effective alpha edge
-  - knockout_background   ADAPTIVE one-click shirt-colour knockout (auto-detect +
+  - knockout_background   ADAPTIVE one-click shirt-color knockout (auto-detect +
                           hard/subtract + defringe/clean); shirt= garment presets
-  - list_shirt_presets    list the built-in garment-colour presets
+  - list_shirt_presets    list the built-in garment-color presets
   - clean_for_dtf         clear sub-threshold alpha + solidify partial alpha
   - despill               reduce edge color spill from a knockout
   - halftone_separation   PREVIEW newsprint screen (NOT registration film seps)
@@ -176,7 +176,7 @@ else:
 # choke: shrink the kept alpha selection, invert, clear the outer ring -> the
 #   art's opaque edge is pulled inward (trims fringing / underbase prep).
 # spread: dilate the alpha outward via gegl:median-blur with alpha-percentile=100
-#   (a true morphological dilate that also carries the edge colour into the grown
+#   (a true morphological dilate that also carries the edge color into the grown
 #   ring), so the spread genuinely fattens the art — not a selection-only no-op.
 # Both verified to move the art's alpha bbox on GIMP 3.0.4.
 # ---------------------------------------------------------------------------
@@ -217,10 +217,10 @@ else:
 
 
 # ---------------------------------------------------------------------------
-# knockout_background — ADAPTIVE one-click shirt-colour knockout.
-# Colour source: explicit > sample_xy eyedropper > auto-detect from edges.
+# knockout_background — ADAPTIVE one-click shirt-color knockout.
+# Color source: explicit > sample_xy eyedropper > auto-detect from edges.
 # Technique: 'auto' picks subtract (color-to-alpha, for DARK garments where the
-# colour = shirt-shows-through) vs hard (select+clear, for LIGHT/solid bg). Then
+# color = shirt-shows-through) vs hard (select+clear, for LIGHT/solid bg). Then
 # optional defringe (1px halo trim) + clean (crisp/denoise alpha for film).
 # ---------------------------------------------------------------------------
 _KNOCKOUT_CODE = """
@@ -239,7 +239,7 @@ feather = float(args.get("feather") or 0.0)
 _df = args.get("defringe"); do_defringe = False if _df is None else bool(_df)
 _cl = args.get("clean");    do_clean = False if _cl is None else bool(_cl)
 
-# --- resolve the target background colour ------------------------------------
+# --- resolve the target background color ------------------------------------
 explicit = args.get("color")
 sample_xy = args.get("sample_xy")
 auto = False; fail = None; seed = None; target = None
@@ -275,7 +275,7 @@ else:
     gcol = compat.color((target[0], target[1], target[2], 255))  # force 255-scale
     # A border seed is needed by contiguous mode AND by the enclosed-region probe
     # below, so resolve one whenever we lack it (auto-detect / sample_xy already
-    # set one; for an explicit or preset colour, find the closest-matching border
+    # set one; for an explicit or preset color, find the closest-matching border
     # pixel). No match within tolerance leaves seed None -> global removal, no probe.
     if seed is None:
         bestd = 10 ** 9; bp = None
@@ -297,8 +297,8 @@ else:
             seed = (bp[0] + ox, bp[1] + oy)
     # Auto technique pick. A pure luma split (dark->subtract / light->hard) is
     # saturation-blind: a saturated mid-tone (e.g. red ~luma 0.25) would route to
-    # subtract and erode that colour from the artwork. So when 'auto', SNAP the
-    # resolved colour to the NEAREST curated garment preset and inherit its
+    # subtract and erode that color from the artwork. So when 'auto', SNAP the
+    # resolved color to the NEAREST curated garment preset and inherit its
     # (hue-aware) mode -- domain knowledge a pure luma rule can't reproduce (red and
     # royal sit at the same luma yet want opposite techniques). Luma is only the
     # fallback when no preset table reached us.
@@ -323,11 +323,11 @@ else:
     applied_contiguous = False
 
     # --- enclosed-region probe (BEFORE any destructive op) ---------------------
-    # A NON-contiguous removal also clears regions of the target colour that are
+    # A NON-contiguous removal also clears regions of the target color that are
     # not connected to the border. That is CORRECT for letter counters (the hole
     # in an O) and donut holes -- background showing through, which must knock out
-    # so the garment shows -- and WRONG when the same colour is interior ARTWORK
-    # (linework, shadows). Colour alone cannot tell the two apart, so we do not
+    # so the garment shows -- and WRONG when the same color is interior ARTWORK
+    # (linework, shadows). Color alone cannot tell the two apart, so we do not
     # guess: we measure and report, and the caller re-runs with contiguous=True if
     # those regions were art. Reported as `enclosed_bbox` + a `warning`.
     enclosed_bbox = None
@@ -337,7 +337,7 @@ else:
             Gimp.context_set_sample_threshold(tol)
             try: Gimp.context_set_sample_merged(False)
             except Exception: pass
-            # all target-coloured pixels MINUS the border-connected region
+            # all target-colored pixels MINUS the border-connected region
             img.select_color(Gimp.ChannelOps.REPLACE, drawable, gcol)
             img.select_contiguous_color(Gimp.ChannelOps.SUBTRACT, drawable,
                                         float(seed[0]), float(seed[1]))
@@ -360,7 +360,7 @@ else:
     if eff == "subtract":
         if want_contiguous:
             # Restrict color-to-alpha to the border-connected background so
-            # interior artwork in the same colour survives. merge_filter honours
+            # interior artwork in the same color survives. merge_filter honors
             # the active selection (verified on 3.2.4).
             Gimp.context_push()
             try:
@@ -391,7 +391,7 @@ else:
         if not applied_contiguous:       # global subtract (also the fallback)
             compat.color_to_alpha(img, drawable, target=gcol,
                                   transparency_threshold=tol)
-    else:                                # hard: select the colour, clear it
+    else:                                # hard: select the color, clear it
         Gimp.context_push()
         try:
             Gimp.context_set_sample_threshold(tol)
@@ -442,14 +442,14 @@ else:
         # seeded region came back empty) -- and the fallback is the GLOBAL removal
         # that contiguous exists to avoid. Never let that pass silently.
         _warn = ("contiguous=True was requested but could NOT be applied (no usable "
-                 "border seed for the removal colour), so a GLOBAL removal ran -- "
-                 "artwork in the removal colour was not protected. Pass sample_xy="
+                 "border seed for the removal color), so a GLOBAL removal ran -- "
+                 "artwork in the removal color was not protected. Pass sample_xy="
                  "[x,y] pointing at the background to give it a seed.")
     elif enclosed_bbox is not None:
-        _warn = ("regions of the removal colour that are NOT connected to the "
+        _warn = ("regions of the removal color that are NOT connected to the "
                  "border were also cleared (bbox %r). Correct for letter counters "
                  "and holes -- background that must show the garment through -- but "
-                 "if those were interior ARTWORK in the same colour, re-run with "
+                 "if those were interior ARTWORK in the same color, re-run with "
                  "contiguous=True to keep them." % (enclosed_bbox,))
     _result = {"knocked_out": True, "mode": eff, "requested_mode": req_mode,
                "mode_basis": mode_basis,
@@ -492,8 +492,8 @@ _result = {"cleaned": True, "threshold": thr, "method": "curves_explicit_alpha",
 
 
 # ---------------------------------------------------------------------------
-# despill — reduce edge colour spill from a knockout (best-effort).
-# Approximate by a light color-to-alpha pass against the spill colour at low
+# despill — reduce edge color spill from a knockout (best-effort).
+# Approximate by a light color-to-alpha pass against the spill color at low
 # strength, then re-solidify. Flagged best-effort.
 # ---------------------------------------------------------------------------
 _DESPILL_CODE = """
@@ -776,7 +776,7 @@ def _edge_spread(ctx, image=None, layer=None, pixels=2):
                    image=image, undo_group=True).to_dict()
 
 
-# --- Garment-colour presets (Workstream B) — data/garment_presets.json -------
+# --- Garment-color presets (Workstream B) — data/garment_presets.json -------
 _PRESETS_CACHE = None
 
 
@@ -798,7 +798,7 @@ def _garment_preset(name):
 
 def _preset_modes():
     """Compact ``[r, g, b, mode, name]`` rows for the garment presets — passed into
-    ``_KNOCKOUT_CODE`` so auto-mode can snap a resolved colour to the nearest curated
+    ``_KNOCKOUT_CODE`` so auto-mode can snap a resolved color to the nearest curated
     preset and inherit its (hue-aware) technique. Skips malformed rows."""
     rows = []
     for name, p in _load_garment_presets().items():
@@ -844,7 +844,7 @@ def _knockout_background(ctx, image=None, layer=None, color=None, shirt=None,
         if tolerance is None and p.get("tolerance") is not None:
             tolerance = float(p["tolerance"])
         # A preset MAY carry a contiguous hint; an explicit caller value wins.
-        # No shipped preset sets it -- interior regions of the garment colour are
+        # No shipped preset sets it -- interior regions of the garment color are
         # usually letter counters/holes that must knock out, so contiguous stays
         # opt-in. The field exists so art-specific presets can express it.
         if contiguous is None and p.get("contiguous") is not None:
@@ -934,7 +934,8 @@ def register(mcp, ctx) -> None:
                        height_in: float | None = None) -> dict:
         """Set print resolution (dpi) and/or scale to a physical size in inches.
         Pass width_in and/or height_in to scale (aspect preserved if one given).
-        Reports current inches @ dpi and warns on upscaling."""
+        Reports current inches @ dpi and warns on upscaling. Scaling resamples, which
+        makes hard alpha edges partly transparent again: run clean_for_dtf AFTER this."""
         return _print_geometry(ctx, image, dpi, width_in, height_in)
 
     @mcp.tool(name="trim_to_content")
@@ -964,7 +965,7 @@ def register(mcp, ctx) -> None:
     def edge_spread(image: int | str | None = None,
                     layer: int | str | None = None, pixels: int = 2) -> dict:
         """Grow (dilate) the art's alpha edge outward by `pixels`, fattening the
-        artwork and carrying the edge colour into the grown ring (morphological
+        artwork and carrying the edge color into the grown ring (morphological
         alpha dilate via gegl:median-blur)."""
         return _edge_spread(ctx, image, layer, pixels)
 
@@ -980,31 +981,31 @@ def register(mcp, ctx) -> None:
                             feather: float = 0.0,
                             defringe: bool = False,
                             clean: bool = False) -> dict:
-        """One-click DTF background / shirt-colour knockout. Auto-adds an alpha
+        """One-click DTF background / shirt-color knockout. Auto-adds an alpha
         channel if the source is flat (no need to call add_alpha first).
 
-        For a dead-simple crisp cutout of ONE flat colour, prefer `cutout_color`
+        For a dead-simple crisp cutout of ONE flat color, prefer `cutout_color`
         (hard) or `color_to_alpha` (soft) — this tool adds garment-aware
         auto-technique + presets on top.
 
-        Colour to remove, by priority: explicit `color` (name/#hex) > `shirt=`
+        Color to remove, by priority: explicit `color` (name/#hex) > `shirt=`
         garment preset (see list_shirt_presets) > `sample_xy=[x,y]` eyedropper >
         AUTO-DETECT from the image edges. (A `shirt=` preset still supplies the
         technique + tolerance defaults even when an explicit `color` overrides
         its hue.)
 
-        `mode='auto'` snaps the resolved colour to the nearest garment preset and
+        `mode='auto'` snaps the resolved color to the nearest garment preset and
         inherits its technique (e.g. red -> hard, so reds in the art aren't eaten;
         black -> subtract, since on a black shirt black shows through); with no
         preset table it falls back to a luma rule (dark -> subtract / light ->
         hard). Override with 'hard'/'subtract' (case-insensitive). `tolerance` =
         match aggressiveness (default 0.15; a `shirt` preset supplies its own).
         `contiguous=True` (BOTH modes) removes only the border-connected region,
-        so areas of the background colour ENCLOSED by artwork survive. Leave it
+        so areas of the background color ENCLOSED by artwork survive. Leave it
         off (default) when those enclosed areas are letter counters (the hole in
         an O) or donut holes — background that must knock out so the garment shows
-        through. Turn it ON when they are interior ARTWORK in the garment colour
-        (black linework on a black shirt). Colour cannot distinguish the two, so
+        through. Turn it ON when they are interior ARTWORK in the garment color
+        (black linework on a black shirt). Color cannot distinguish the two, so
         when a non-contiguous run clears enclosed regions the result reports
         `enclosed_bbox` + a `warning` telling you to re-run with contiguous=True
         if that was art. `feather` softens the cut.
@@ -1013,7 +1014,7 @@ def register(mcp, ctx) -> None:
         the alpha for film but HARDENS soft/anti-aliased edges — enable for crisp
         film output, leave off to preserve a clean subtract/feathered result.
 
-        Returns the colour used, effective `mode` + `mode_basis`
+        Returns the color used, effective `mode` + `mode_basis`
         (`preset:<name>` | `luma` | `requested`), `content_bbox` as
         `[x1, y1, x2, y2]` corner coords (or null if empty), and canonical
         `layer`/`image` ids."""
@@ -1023,7 +1024,7 @@ def register(mcp, ctx) -> None:
 
     @mcp.tool(name="list_shirt_presets")
     def list_shirt_presets() -> dict:
-        """List the built-in garment / shirt-colour presets for
+        """List the built-in garment / shirt-color presets for
         knockout_background(shirt=...) — name, display, hex, technique, tolerance."""
         return _list_shirt_presets(ctx)
 
@@ -1036,7 +1037,8 @@ def register(mcp, ctx) -> None:
         opaque (crisp ink edges for film). RGB is untouched. NOTE: this HARDENS every
         soft/anti-aliased edge and drops intentional low-alpha interior detail
         (faint gradients / highlights) below the threshold — skip it, or lower the
-        threshold, when the art has soft edges worth keeping."""
+        threshold, when the art has soft edges worth keeping. Run it after
+        print_geometry: resizing softens the edges again."""
         return _clean_for_dtf(ctx, image, layer, threshold)
 
     @mcp.tool(name="despill")

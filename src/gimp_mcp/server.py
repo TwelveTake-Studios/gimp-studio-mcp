@@ -6,14 +6,14 @@ tools work in both modes — they only ever talk to the BridgeClient.
 """
 from __future__ import annotations
 
-import os
-
 from . import __version__, settings
 from .bridge import launcher, protocol as P
 from .bridge.client import BridgeClient, BridgeError, BridgeResponse
 from .tools._snippets import CHECKPOINT_TAG
 
 DOCTOR_HINT = "Run `gimp-mcp doctor` to diagnose the connection to GIMP."
+GIMP_REPLACED = ("the GIMP this server was using is no longer running, so a new headless "
+                 "GIMP was started; images and checkpoints from the old one are not in it")
 
 _PICK_IMAGE_CODE = """
 def _gimpmcp_pick_image(want, horizon, tag):
@@ -68,19 +68,50 @@ class GimpContext:
         self.active_image: int | None = None
         self._horizon: int | None = None
         self._session: str | None = None
+        self._notices: list[str] = []
+
+    def _with_notices(self, response: BridgeResponse) -> BridgeResponse:
+        if self._notices:
+            response.warnings = list(self._notices) + list(response.warnings or [])
+            self._notices = []
+        return response
 
     def client(self) -> BridgeClient:
         if self._client is None:
-            if not self.prefer_headless and os.path.exists(P.default_endpoint_file()):
+            if not self.prefer_headless and P.endpoint_is_live(P.default_endpoint_file()):
                 self._client = launcher.attach_live()
             else:
                 self._headless = launcher.launch_headless()
                 self._client = self._headless.client
         return self._client
 
+    def _gimp_gone(self) -> bool:
+        if self._headless is not None:
+            return (self._headless.proc.poll() is not None
+                    or not P.endpoint_is_live(self._headless.endpoint_file))
+        if self._client is None or self._client.endpoint_file is not None:
+            return False
+        return not P.endpoint_is_live(P.default_endpoint_file())
+
+    def _drop_client(self) -> None:
+        if self._headless is not None:
+            self._headless.shutdown()
+        elif self._client is not None:
+            self._client.close()
+        self._headless = None
+        self._client = None
+
     def _ready_client(self) -> BridgeClient:
         client = self.client()
-        client.ensure_connected()
+        try:
+            client.ensure_connected()
+        except BridgeError:
+            if not self._gimp_gone():
+                raise
+            self._drop_client()
+            client = self.client()
+            client.ensure_connected()
+            self._notices.append(GIMP_REPLACED)
         if client.session != self._session:
             self._session = client.session
             self.active_image = None
@@ -115,19 +146,19 @@ class GimpContext:
                     and "image" in args and args["image"] is None):
                 target = self._default_image(client)
                 if isinstance(target, BridgeResponse):
-                    return target
+                    return self._with_notices(target)
                 if target is not None:
                     args = dict(args, image=target)
                     image = target
-            return client.exec(code, args=args, image=image,
-                               undo_group=undo_group, timeout=timeout)
+            return self._with_notices(client.exec(code, args=args, image=image,
+                                                  undo_group=undo_group, timeout=timeout))
         except BridgeError as e:
             return connection_failure(e)
 
     def call(self, method: str, *a, **k) -> BridgeResponse:
         """Invoke a BridgeClient convenience method (info, list_images, ...)."""
         try:
-            return getattr(self._ready_client(), method)(*a, **k)
+            return self._with_notices(getattr(self._ready_client(), method)(*a, **k))
         except BridgeError as e:
             return connection_failure(e)
 

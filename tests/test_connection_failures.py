@@ -73,9 +73,10 @@ def test_session_tools_return_an_error_envelope(dead_endpoint, monkeypatch, tool
 
 
 def test_a_missing_endpoint_file_names_install_and_doctor(tmp_path, monkeypatch):
-    monkeypatch.setenv(P.ENV_ENDPOINT, str(tmp_path / "missing.json"))
+    missing = str(tmp_path / "missing.json")
+    monkeypatch.setenv(P.ENV_ENDPOINT, missing)
     ctx = GimpContext(prefer_headless=False)
-    ctx._client = BridgeClient()
+    ctx._client = BridgeClient(endpoint_file=missing)
     envelope = ctx.run("_result = 1", undo_group=False).to_dict()
     assert envelope["ok"] is False
     assert "gimp-mcp install-plugin" in envelope["error"]["message"]

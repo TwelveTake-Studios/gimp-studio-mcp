@@ -6,6 +6,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-15
+
+No plug-in reinstall is needed: the bridge stays at version 0.5.0, and its only new code runs in
+the server, not inside GIMP.
+
+### Changed
+- **American spelling** in tool descriptions, messages and the AI instructions ("color", "gray").
+  The `heather_gray` and `sport_gray` shirt presets now display as "Heather Gray" and "Sport
+  Gray"; preset names and parameters are unchanged.
+
+### Fixed
+- **A closed GIMP no longer blocks the server.** When GIMP exits it can leave its connection file
+  behind. The server used to keep trying that GIMP, so every tool call failed and no headless GIMP
+  was started. The server now checks whether the GIMP named in the file is still running, and
+  starts a headless GIMP when it is not. A GIMP that is running but refuses the connection is
+  still reported as an error.
+- **The server replaces a GIMP that goes away during a session.** If the GIMP in use closes, or
+  the server's own headless GIMP stops, the next tool call starts a new headless GIMP and reports
+  a warning that images and checkpoints from the old one are not in it.
+- **`gimp-mcp doctor` and `gimp-mcp install-plugin` use the right GIMP folder.** A connection file
+  left by a GIMP that is no longer running could point them at an older GIMP folder (3.0 instead
+  of 3.2). `doctor` now says when the file it finds was left by a closed GIMP.
+- **DTF guidance cleans edges after sizing.** The server's AI instructions put the edge clean
+  before resizing, and resizing makes hard edges partly transparent again. The instructions and
+  the `print_geometry` and `clean_for_dtf` descriptions now put `clean_for_dtf` after
+  `print_geometry`. The instructions also stop describing `gang_sheet` as nesting: it lays files
+  out in rows.
+
 ## [0.4.0] - 2026-10-20
 
 This release updates the server package only. The GIMP bridge plug-in is unchanged from 0.3.4. If
@@ -99,12 +127,12 @@ the tool report what it removed instead of guessing. No tool added or removed.
   `subtract` -> `color_to_alpha`, which is global, and the subtract path never
   looked at the flag. A caller asking for interior preservation did not get it and
   got no error. `subtract` now restricts `color_to_alpha` to the border-connected
-  background when `contiguous=True`, so artwork in the garment colour that is
+  background when `contiguous=True`, so artwork in the garment color that is
   ENCLOSED by other art survives. The selection is grown 1px first so the
   anti-aliased transition ring is still thinned -- the soft edge subtract mode
   exists to produce.
 - **The border-seed ballot no longer picks a transparent pixel.** Transparent
-  pixels store RGB `(0,0,0)`, so for a dark removal colour an already-transparent
+  pixels store RGB `(0,0,0)`, so for a dark removal color an already-transparent
   border pixel scored a perfect match and won — and a contiguous select seeded on
   transparency yields an empty selection, i.e. a knockout that removed nothing
   while reporting success. Realistic input: a file whose corner was cleared by an
@@ -117,17 +145,17 @@ the tool report what it removed instead of guessing. No tool added or removed.
   seed exists the run falls back to a GLOBAL removal — precisely what `contiguous`
   was asked to prevent — so it now says so and suggests `sample_xy=[x,y]`.
 - **Interior removals are no longer silent.** A non-contiguous run now reports
-  `enclosed_bbox` and a `warning` when it cleared regions of the removal colour
+  `enclosed_bbox` and a `warning` when it cleared regions of the removal color
   that are not connected to the border. This is *correct* for letter counters (the
   hole in an O) and donut holes -- background that must knock out so the garment
-  shows through -- and *wrong* when those regions were interior artwork. Colour
+  shows through -- and *wrong* when those regions were interior artwork. Color
   cannot distinguish the two, so the tool measures, reports, and names the escape
   hatch rather than guessing.
 
 ### Added
-- Garment presets may carry a `contiguous` hint, honoured unless the caller passes
+- Garment presets may carry a `contiguous` hint, honored unless the caller passes
   an explicit value. **No shipped preset sets it** -- enclosed regions of the
-  garment colour are usually letter counters, and defaulting it on would fill the
+  garment color are usually letter counters, and defaulting it on would fill the
   hole in every O, A, B, D, P, R and 0. Opt-in only, pinned by a test.
 - `knockout_background` result gains `contiguous` (what was actually applied),
   `contiguous_requested`, `enclosed_bbox` and `warning`.
@@ -178,9 +206,9 @@ removed — the surface stays at 119.
 Cutout-quality + export-safety release. Tool surface 117 → 119.
 
 ### Added
-- **`cutout_color`** (masks/alpha) — a crisp HARD colour knockout: add alpha →
-  select-by-colour → delete. The WYSIWYG counterpart to `color_to_alpha`'s soft subtract
-  (no auto-mode, no defringe, no alpha-clean) — i.e. the by-hand "select by colour →
+- **`cutout_color`** (masks/alpha) — a crisp HARD color knockout: add alpha →
+  select-by-color → delete. The WYSIWYG counterpart to `color_to_alpha`'s soft subtract
+  (no auto-mode, no defringe, no alpha-clean) — i.e. the by-hand "select by color →
   delete" as one call. Takes an explicit `color` or a `sample_xy` eyedropper, plus
   `threshold` / `contiguous` / `antialias` / `feather`.
 - **`foreground_select`** (selections) — edge-aware SUBJECT selection via
@@ -188,7 +216,7 @@ Cutout-quality + export-safety release. Tool surface 117 → 119.
   (a bounding box, or the current selection); it builds a trimap
   (shrink→foreground / grow→background / the ring between→unknown), runs matting, and
   replaces the selection with the refined matte — for backgrounds that AREN'T a flat
-  colour, where colour-select fails. See Known issues.
+  color, where color-select fails. See Known issues.
 
 ### Changed
 - **`knockout_background`: `defringe` and `clean` now default OFF.** The always-on
@@ -223,7 +251,7 @@ Cutout-quality + export-safety release. Tool surface 117 → 119.
   pins its presence and wiring.
 
 ### Changed
-- **Sharper agent-facing DTF/metadata docstrings** (behaviour-verified): `export_dtf_png`
+- **Sharper agent-facing DTF/metadata docstrings** (behavior-verified): `export_dtf_png`
   documents that an omitted `dpi` inherits the image's current resolution and that it
   only *tags* DPI (never resamples — use `print_geometry` for physical size);
   `clean_for_dtf` documents that it *binarizes* alpha (hardens soft/AA edges, drops
@@ -237,7 +265,7 @@ Bug-fix / hardening release.
 
 ### Fixed
 - **Context no longer leaks into the session.** Paint operations (`bucket_fill`, `gradient`,
-  `stroke_selection`, `pencil`, `paintbrush`), the colour selections (`select_by_color`,
+  `stroke_selection`, `pencil`, `paintbrush`), the color selections (`select_by_color`,
   `fuzzy_select`), and `outline_text` now set their foreground / opacity / brush / sample-threshold
   only for their own operation and restore it afterward — they no longer overwrite the persistent
   paint context (`set_fg` / `set_bg` / `set_brush` / `set_paint_opacity` remain the tools for
@@ -314,7 +342,8 @@ bridge, verified against real GIMP **3.0.4** and **3.2.4**.
   over stdio) and scrubs `PYTHONPATH` / `PYTHONHOME` so the external venv never
   leaks into GIMP's Python.
 
-[Unreleased]: https://github.com/TwelveTake-Studios/gimp-studio-mcp/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/TwelveTake-Studios/gimp-studio-mcp/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/TwelveTake-Studios/gimp-studio-mcp/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/TwelveTake-Studios/gimp-studio-mcp/compare/v0.3.4...v0.4.0
 [0.3.4]: https://github.com/TwelveTake-Studios/gimp-studio-mcp/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/TwelveTake-Studios/gimp-studio-mcp/compare/v0.3.2...v0.3.3

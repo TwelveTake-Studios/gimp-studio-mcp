@@ -156,7 +156,10 @@ def doctor(gimp_dir: str | None = None, headless: bool = False) -> tuple[bool, l
 
     # Live reachability
     endpoint = P.default_endpoint_file()
-    if os.path.exists(endpoint):
+    if os.path.exists(endpoint) and not P.endpoint_is_live(endpoint):
+        lines.append("live bridge  : none (%s was left by a GIMP that is no longer running; "
+                     "start GIMP to test live)" % endpoint)
+    elif os.path.exists(endpoint):
         try:
             client = launcher.attach_live()
             try:

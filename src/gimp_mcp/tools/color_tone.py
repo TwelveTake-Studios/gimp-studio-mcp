@@ -125,7 +125,7 @@ _result = {"layer": d.get_id(), "image": d.get_image().get_id(), "channel": int(
 # Both modes use gegl:stretch-contrast so a flat/solid channel is a NO-OP (Drawable.
 # levels_stretch() instead maps a zero-range channel to 0 — it silently blacks out a
 # solid fill / white underbase, which is a footgun in a DTF workflow). keep_colors=False
-# stretches each channel independently (max contrast, may shift colour balance);
+# stretches each channel independently (max contrast, may shift color balance);
 # keep_colors=True stretches all channels uniformly so hue is preserved.
 _NORMALIZE_CODE = """
 d = find_drawable(args.get("image"), args.get("layer"))
@@ -294,6 +294,6 @@ def register(mcp, ctx) -> None:
                   image: int | str | None = None) -> dict:
         """Auto-stretch tones to fill the full 0-255 range (like Colors > Auto >
         Stretch Contrast). keep_colors=False (default) stretches each channel
-        independently — maximum contrast, but may shift colour balance; keep_colors=True
+        independently — maximum contrast, but may shift color balance; keep_colors=True
         stretches all channels uniformly to preserve hue (gegl:stretch-contrast)."""
         return _normalize(ctx, keep_colors, layer, image)

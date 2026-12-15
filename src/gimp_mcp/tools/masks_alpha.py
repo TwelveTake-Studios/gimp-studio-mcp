@@ -11,7 +11,7 @@ Tools:
   - add_alpha, lock_alpha
   - luminance_to_alpha   [destructive]  (luminance -> transparency, e.g. white-on-black)
   - color_to_alpha       [destructive]  (SOFT knockout; gegl:color-to-alpha, graded alpha)
-  - cutout_color         [destructive]  (HARD knockout; select-by-colour + delete, crisp edge)
+  - cutout_color         [destructive]  (HARD knockout; select-by-color + delete, crisp edge)
   - threshold_alpha      [destructive]  (binarize alpha for a clean print edge)
 """
 from __future__ import annotations
@@ -22,7 +22,7 @@ from __future__ import annotations
 #   WHITE / BLACK / ALPHA / ALPHA_TRANSFER / SELECTION / COPY all work with the
 #   single mask_type arg. CHANNEL is the lone exception: create_mask(CHANNEL)
 #   returns None unless the image has a SELECTED channel to copy from (there is
-#   no source-channel parameter on the 3.0.4 binding). We honour an explicit
+#   no source-channel parameter on the 3.0.4 binding). We honor an explicit
 #   `channel` arg (id/name) by selecting it first; otherwise we use whatever
 #   channel is already selected; if neither exists CHANNEL degrades gracefully.
 _ADD_MASK_CODE = """
@@ -167,13 +167,13 @@ _result = {"image": img.get_id(), "layer": drawable.get_id(),
            "color": args.get("color", "white")}
 """
 
-# cutout_color: the CRISP, predictable HARD knockout — select a target colour and
+# cutout_color: the CRISP, predictable HARD knockout — select a target color and
 # delete it to transparency. The hard counterpart to color_to_alpha's soft subtract,
-# and the tool equivalent of the by-hand "add alpha -> select by colour -> delete".
+# and the tool equivalent of the by-hand "add alpha -> select by color -> delete".
 # Deliberately WYSIWYG: NO auto technique-picking, NO defringe (edge erosion), NO
-# alpha-clean. Just select + clear. Colour from explicit `color` or a `sample_xy`
+# alpha-clean. Just select + clear. Color from explicit `color` or a `sample_xy`
 # eyedropper; `contiguous` limits to the edge-connected region (keeps interior
-# pixels that reuse the colour); `antialias`/`feather` shape the cut edge.
+# pixels that reuse the color); `antialias`/`feather` shape the cut edge.
 _CUTOUT_COLOR_CODE = """
 img = find_image(args.get("image"))
 drawable = find_drawable(args.get("image"), args.get("layer"))
@@ -188,9 +188,9 @@ contiguous = bool(args.get("contiguous"))
 _aa = args.get("antialias"); antialias = True if _aa is None else bool(_aa)
 feather = float(args.get("feather") or 0.0)
 
-# Resolve the colour to remove: explicit `color`, else a `sample_xy` eyedropper.
-# (if/elif like the knockout reference — an explicit colour does NOT seed the flood
-# from sample_xy, so contiguous keys off the target colour, not a stray pixel.)
+# Resolve the color to remove: explicit `color`, else a `sample_xy` eyedropper.
+# (if/elif like the knockout reference — an explicit color does NOT seed the flood
+# from sample_xy, so contiguous keys off the target color, not a stray pixel.)
 explicit = args.get("color")
 sample_xy = args.get("sample_xy")
 if sample_xy is not None and len(sample_xy) < 2:
@@ -206,10 +206,10 @@ else:
 
 gcol = compat.color((target[0], target[1], target[2], 255))   # force 255-scale
 
-# Contiguous needs a seed point; if none was supplied (explicit colour), seed from the
+# Contiguous needs a seed point; if none was supplied (explicit color), seed from the
 # nearest-matching corner — but ONLY if a corner actually matches the target within
-# tolerance (else leave seed=None so the hard branch does a GLOBAL colour select of the
-# correct target, rather than flooding whatever colour happens to sit in the corner).
+# tolerance (else leave seed=None so the hard branch does a GLOBAL color select of the
+# correct target, rather than flooding whatever color happens to sit in the corner).
 if contiguous and seed is None:
     _bestd = 10 ** 9; _bp = None
     for (px, py) in [(0, 0), (W - 1, 0), (0, H - 1), (W - 1, H - 1)]:
@@ -400,13 +400,13 @@ def register(mcp, ctx) -> None:
                        opacity_threshold: float = 1.0,
                        image: int | str | None = None) -> dict:
         """SOFT knockout: remove a color to transparency with graded alpha
-        (destructive; gegl:color-to-alpha). color: name/#rrggbb. The colour is
+        (destructive; gegl:color-to-alpha). color: name/#rrggbb. The color is
         subtracted from every pixel that contains it, so edges and matching interior
         tones fade smoothly — great for feathered/anti-aliased backgrounds (e.g. a
         clean black knockout from #000000 at threshold ~0.15-0.20). Higher
-        `transparency_threshold` (0-1) removes a wider band of near-target colours;
+        `transparency_threshold` (0-1) removes a wider band of near-target colors;
         `opacity_threshold` (0-1) sets where fully-opaque begins. For a CRISP,
-        hard-edged cut (select-by-colour + delete, no fade) use `cutout_color`."""
+        hard-edged cut (select-by-color + delete, no fade) use `cutout_color`."""
         return _color_to_alpha(ctx, color, layer,
                                transparency_threshold, opacity_threshold, image)
 
@@ -419,18 +419,18 @@ def register(mcp, ctx) -> None:
                      feather: float = 0.0,
                      layer: int | str | None = None,
                      image: int | str | None = None) -> dict:
-        """HARD knockout: select a colour and DELETE it to transparency — the crisp,
-        predictable cutout (the tool form of by-hand 'add alpha -> select by colour ->
+        """HARD knockout: select a color and DELETE it to transparency — the crisp,
+        predictable cutout (the tool form of by-hand 'add alpha -> select by color ->
         delete'). Auto-adds alpha. WYSIWYG: no auto-mode, no defringe, no alpha-clean.
 
-        Colour to remove: explicit `color` (name/#hex/rgb) OR a `sample_xy=[x,y]`
-        eyedropper (one is required). `threshold` (0-1, default 0.15) = colour-match
+        Color to remove: explicit `color` (name/#hex/rgb) OR a `sample_xy=[x,y]`
+        eyedropper (one is required). `threshold` (0-1, default 0.15) = color-match
         tolerance. `contiguous=True` removes only the edge-connected region (keeps
-        interior areas that reuse the colour); seeds from `sample_xy` if given, else
+        interior areas that reuse the color); seeds from `sample_xy` if given, else
         the nearest-matching corner. `antialias` (default on) smooths the cut edge;
         `feather` softens it further. For a soft/graded knockout use `color_to_alpha`.
 
-        Returns the colour used, `cleared`, `content_bbox` as `[x1,y1,x2,y2]` (or null),
+        Returns the color used, `cleared`, `content_bbox` as `[x1,y1,x2,y2]` (or null),
         and canonical `layer`/`image` ids."""
         return _cutout_color(ctx, color, sample_xy, threshold, contiguous,
                              antialias, feather, layer, image)

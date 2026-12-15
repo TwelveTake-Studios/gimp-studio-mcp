@@ -35,7 +35,7 @@ try:
         src.crop(int(rw), int(rh), int(rx), int(ry))
     bg = args.get("background")
     if bg:
-        # Flatten over an opaque background colour (drops alpha). Guard the push so a
+        # Flatten over an opaque background color (drops alpha). Guard the push so a
         # failure can't leak an unbalanced push / changed bg into the live GIMP context.
         Gimp.context_push()
         try:
@@ -52,7 +52,7 @@ try:
 
     def _save_scaled(target_dim, out_path):
         # Always re-scale a FRESH copy of the (cropped/flattened) source so the
-        # byte-budget retries never compound scaling artefacts.
+        # byte-budget retries never compound scaling artifacts.
         d = src.duplicate()
         try:
             cw, ch = d.get_width(), d.get_height()
@@ -397,7 +397,7 @@ def register(mcp, ctx) -> None:
         """THE vision tool: render a scaled/cropped/composited COPY and return it as a
         VIEWABLE image (an MCP image block you can actually see) plus size metadata.
         region=[x,y,w,h] crops first; background (name/hex) flattens over an opaque
-        colour (else alpha is kept); the longest side is scaled to <= max_dim (clamped
+        color (else alpha is kept); the longest side is scaled to <= max_dim (clamped
         1..4096). If the encoded image would exceed max_bytes (~4 MB default) it is
         auto-downscaled to fit your context. Pass save_to=<abs path> to write the
         render to disk and get the path back instead of an inline image — use this for
