@@ -562,113 +562,272 @@ _result = {
 
 
 # ---------------------------------------------------------------------------
-# gang_sheet — the marquee tool. Shelf-pack many files onto one print sheet.
-# Loads each file as a layer, packs left->right / top->bottom leaving a gutter,
-# grows the canvas height as needed, exports a print-ready PNG at dpi.
+# gang_sheet
 # ---------------------------------------------------------------------------
-_GANG_CODE = SAVE_CHECKED + """
-files = list(args.get("files") or [])
+_GANG_LAYOUT_SRC = """
+def _gang_layout(items, sheet_w, gutter, layout, columns, max_len, band):
+    sheets = []
+    skipped = []
+
+    def new_sheet():
+        sheet = {"places": [], "height": 0}
+        sheets.append(sheet)
+        return sheet
+
+    usable = sheet_w - 2 * gutter
+    fits = []
+    for it in items:
+        if max_len and it["h"] + band + 2 * gutter > max_len:
+            skipped.append(it["key"])
+        else:
+            fits.append(it)
+    if layout == "grid":
+        if not fits:
+            return {"sheets": sheets, "skipped": skipped, "columns": 0}
+        cell_w = max(it["w"] for it in fits)
+        art_h = max(it["h"] for it in fits)
+        cell_h = art_h + band
+        if columns:
+            if columns * cell_w + (columns - 1) * gutter > usable:
+                raise ValueError("%d columns of %d px do not fit the sheet's printable width "
+                                 "of %d px" % (columns, cell_w, usable))
+            cols = columns
+        else:
+            cols = max(1, (usable + gutter) // (cell_w + gutter))
+        per = None
+        if max_len:
+            per = max(1, (max_len - gutter) // (cell_h + gutter)) * cols
+        for i, it in enumerate(fits):
+            if per is None:
+                if not sheets:
+                    new_sheet()
+                sheet, slot = sheets[0], i
+            else:
+                if i % per == 0:
+                    new_sheet()
+                sheet, slot = sheets[-1], i % per
+            r, c = divmod(slot, cols)
+            x = gutter + c * (cell_w + gutter) + (cell_w - it["w"]) // 2
+            top = gutter + r * (cell_h + gutter)
+            y = top + (art_h - it["h"]) // 2
+            sheet["places"].append({"key": it["key"], "x": x, "y": y, "w": it["w"], "h": it["h"]})
+            sheet["height"] = max(sheet["height"], top + cell_h + gutter)
+        return {"sheets": sheets, "skipped": skipped, "columns": cols}
+    sheet = None
+    x = y = gutter
+    row_h = 0
+    for it in fits:
+        cw, ch = it["w"], it["h"] + band
+        if sheet is None:
+            sheet = new_sheet()
+        if x + cw + gutter > sheet_w and x > gutter:
+            x = gutter
+            y += row_h + gutter
+            row_h = 0
+        if max_len and y + ch + gutter > max_len:
+            sheet = new_sheet()
+            x = y = gutter
+            row_h = 0
+        sheet["places"].append({"key": it["key"], "x": x, "y": y, "w": it["w"], "h": it["h"]})
+        x += cw + gutter
+        row_h = max(row_h, ch)
+        sheet["height"] = max(sheet["height"], y + ch + gutter)
+    return {"sheets": sheets, "skipped": skipped, "columns": None}
+"""
+
+_GANG_CODE = SAVE_CHECKED + _GANG_LAYOUT_SRC + """
+entries = list(args.get("files") or [])
 out_path = args["out_path"]
-sheet_w_in = float(args.get("sheet_width_in") or 22.0)
-dpi = float(args.get("dpi") or 300.0)
-gutter_in = float(args.get("gutter_in") if args.get("gutter_in") is not None else 0.125)
+sheet_w_in = float(args["sheet_width_in"])
+dpi = float(args["dpi"])
+gutter_in = float(args["gutter_in"])
 rotate = bool(args.get("rotate"))
+layout = args.get("layout") or "rows"
+max_len_in = args.get("max_length_in")
+marks = args.get("cut_marks") or "none"
+labels = bool(args.get("labels"))
 
 sheet_w = max(1, int(round(sheet_w_in * dpi)))
 gutter = max(0, int(round(gutter_in * dpi)))
 usable_w = sheet_w - 2 * gutter
+max_len = int(round(float(max_len_in) * dpi)) if max_len_in else None
+mark_w = max(1, int(round(float(args["mark_width_pt"]) / 72.0 * dpi)))
+mark_len = max(1, int(round(float(args["mark_length_in"]) * dpi)))
+label_px = max(1, int(round(float(args["label_size_pt"]) / 72.0 * dpi)))
+min_label_px = max(1, int(round(4.0 / 72.0 * dpi)))
+clear = 2 * mark_w if marks != "none" else 0
+label_gap = max(1, label_px // 4)
+band = (clear + label_gap + int(round(label_px * 1.25))) if labels else 0
 
 placed = 0
 skipped = []
 refused = None
-if not files:
+notes = []
+if not entries:
     refused = "no designs were given"
 elif usable_w < 1:
     refused = ("a %g in gutter leaves no printable width on a %g in sheet"
                % (gutter_in, sheet_w_in))
+elif marks != "none" and gutter < 2 * clear:
+    notes.append("the %g in gutter is narrower than two sets of cut marks (%d px); marks of "
+                 "neighboring designs may touch" % (gutter_in, 2 * clear))
 
-img = None
-if refused is None:
-    img = Gimp.Image.new(sheet_w, 1, Gimp.ImageBaseType.RGB)
-    img.set_resolution(dpi, dpi)
-    cur_x = gutter
-    cur_y = gutter
-    shelf_h = 0
-    max_used_h = gutter
-    for path in files:
-        if not os.path.isfile(path):
-            skipped.append({"path": path, "error": "file not found"})
-            continue
-        f = Gio.File.new_for_path(path)
-        try:
-            layer = Gimp.file_load_layer(Gimp.RunMode.NONINTERACTIVE, img, f)
-        except Exception as e:
-            skipped.append({"path": path, "error": type(e).__name__ + ": " + str(e)})
-            continue
-        if layer is None:
-            skipped.append({"path": path, "error": "GIMP could not load the file"})
-            continue
+holder = None
+sources = {}
+items = []
+sheets_out = []
+kept = None
+try:
+    if refused is None:
+        holder = Gimp.Image.new(1, 1, Gimp.ImageBaseType.RGB)
+        for n, entry in enumerate(entries):
+            path = entry["path"]
+            if path not in sources:
+                if not os.path.isfile(path):
+                    sources[path] = "file not found"
+                else:
+                    try:
+                        layer = Gimp.file_load_layer(Gimp.RunMode.NONINTERACTIVE, holder,
+                                                     Gio.File.new_for_path(path))
+                    except Exception as e:
+                        layer = None
+                        sources[path] = type(e).__name__ + ": " + str(e)
+                    if layer is not None:
+                        holder.insert_layer(layer, None, 0)
+                        lw, lh = layer.get_width(), layer.get_height()
+                        turn = rotate and lw > usable_w and lh <= usable_w
+                        if lw > usable_w and not turn:
+                            if lh <= usable_w:
+                                why = ("%d px wide, wider than the sheet's printable width of "
+                                       "%d px; it fits rotated (rotate=True)" % (lw, usable_w))
+                            else:
+                                why = ("%d x %d px, larger than the sheet's printable width "
+                                       "of %d px in either orientation" % (lw, lh, usable_w))
+                            sources[path] = "too large for the sheet: " + why
+                        else:
+                            if turn:
+                                layer.transform_rotate_simple(Gimp.RotationType.DEGREES90,
+                                                              True, 0, 0)
+                            sources[path] = layer
+                    elif path not in sources:
+                        sources[path] = "GIMP could not load the file"
+            src = sources[path]
+            if isinstance(src, str):
+                skipped.append({"path": path, "error": src})
+                continue
+            for c in range(int(entry.get("copies") or 1)):
+                items.append({"key": (n, c), "w": src.get_width(), "h": src.get_height()})
+        plan = _gang_layout(items, sheet_w, gutter, layout, args.get("columns"), max_len, band)
+        tall = set(plan["skipped"])
+        for n, entry in enumerate(entries):
+            lost = sum(1 for k in tall if k[0] == n)
+            if lost:
+                src = sources[entry["path"]]
+                skipped.append({"path": entry["path"], "copies": lost,
+                                "error": "too long for the %g in maximum sheet length: %d px "
+                                         "tall with %d px of gutters, over %d px"
+                                         % (float(max_len_in), src.get_height() + band,
+                                            2 * gutter, max_len)})
+        placed = sum(len(s["places"]) for s in plan["sheets"])
+        if placed == 0:
+            refused = "none of the designs could be placed"
 
-        lw = layer.get_width()
-        lh = layer.get_height()
-        turn = rotate and lw > usable_w and lh <= usable_w
-        if lw > usable_w and not turn:
-            if lh <= usable_w:
-                why = ("%d px wide, wider than the sheet's printable width of %d px; "
-                       "it fits rotated (rotate=True)" % (lw, usable_w))
-            else:
-                why = ("%d x %d px, larger than the sheet's printable width of %d px "
-                       "in either orientation" % (lw, lh, usable_w))
-            skipped.append({"path": path, "error": "too large for the sheet: " + why})
+    if refused is None:
+        total = len(plan["sheets"])
+        root, ext = os.path.splitext(out_path)
+        for i, sheet in enumerate(plan["sheets"]):
+            path = out_path if total == 1 else "%s-%d%s" % (root, i + 1, ext)
+            height = max(1, sheet["height"])
+            img = Gimp.Image.new(sheet_w, height, Gimp.ImageBaseType.RGB)
+            img.set_resolution(dpi, dpi)
             try:
-                layer.delete()
+                for p in sheet["places"]:
+                    n, _c = p["key"]
+                    layer = Gimp.Layer.new_from_drawable(sources[entries[n]["path"]], img)
+                    img.insert_layer(layer, None, 0)
+                    layer.set_offsets(p["x"], p["y"])
+                if marks != "none":
+                    ml = Gimp.Layer.new(img, "cut marks", sheet_w, height,
+                                        Gimp.ImageType.RGBA_IMAGE, 100, Gimp.LayerMode.NORMAL)
+                    img.insert_layer(ml, None, 0)
+                    ml.fill(Gimp.FillType.TRANSPARENT)
+                    Gimp.Selection.none(img)
+                    add = Gimp.ChannelOps.ADD
+                    for p in sheet["places"]:
+                        x0, y0 = p["x"] - clear, p["y"] - clear
+                        bw, bh = p["w"] + 2 * clear, p["h"] + 2 * clear
+                        if marks == "lines":
+                            img.select_rectangle(add, x0, y0, bw, mark_w)
+                            img.select_rectangle(add, x0, y0 + bh - mark_w, bw, mark_w)
+                            img.select_rectangle(add, x0, y0, mark_w, bh)
+                            img.select_rectangle(add, x0 + bw - mark_w, y0, mark_w, bh)
+                        else:
+                            ax = min(mark_len, bw)
+                            ay = min(mark_len, bh)
+                            for cx, cy, dx, dy in ((x0, y0, 0, 0), (x0 + bw, y0, -1, 0),
+                                                   (x0, y0 + bh, 0, -1),
+                                                   (x0 + bw, y0 + bh, -1, -1)):
+                                img.select_rectangle(add, cx + dx * ax, cy + dy * mark_w,
+                                                     ax, mark_w)
+                                img.select_rectangle(add, cx + dx * mark_w, cy + dy * ay,
+                                                     mark_w, ay)
+                    Gimp.context_push()
+                    try:
+                        Gimp.context_set_foreground(compat.color(args["mark_color"]))
+                        ml.edit_fill(Gimp.FillType.FOREGROUND)
+                    finally:
+                        Gimp.context_pop()
+                    Gimp.Selection.none(img)
+                if labels:
+                    font = Gimp.context_get_font()
+                    for p in sheet["places"]:
+                        n, _c = p["key"]
+                        text = entries[n]["label"]
+                        size = label_px
+                        tl = Gimp.TextLayer.new(img, text, font, float(size), Gimp.Unit.pixel())
+                        img.insert_layer(tl, None, 0)
+                        tl.set_color(compat.color(args["label_color"]))
+                        if tl.get_width() > p["w"]:
+                            size = max(min_label_px, int(size * p["w"] / tl.get_width()))
+                            tl.set_font_size(float(size), Gimp.Unit.pixel())
+                        while tl.get_width() > p["w"] and len(text) > 1:
+                            text = text[:-1]
+                            tl.set_text(text.rstrip() + "...")
+                        tl.set_offsets(p["x"] + (p["w"] - tl.get_width()) // 2,
+                                       p["y"] + p["h"] + clear + label_gap)
+                img.merge_visible_layers(Gimp.MergeType.CLIP_TO_IMAGE)
+                _save_checked(img, path)
             except Exception:
-                pass
-            continue
-
-        img.insert_layer(layer, None, 0)
-        if turn:
-            layer.transform_rotate_simple(Gimp.RotationType.DEGREES90, True, 0, 0)
-            lw, lh = layer.get_width(), layer.get_height()
-
-        if cur_x + lw + gutter > sheet_w and cur_x > gutter:
-            cur_x = gutter
-            cur_y += shelf_h + gutter
-            shelf_h = 0
-
-        need_h = cur_y + lh + gutter
-        if need_h > img.get_height():
-            img.resize(sheet_w, need_h, 0, 0)
-
-        layer.set_offsets(cur_x, cur_y)
-        cur_x += lw + gutter
-        if lh > shelf_h:
-            shelf_h = lh
-        if cur_y + lh + gutter > max_used_h:
-            max_used_h = cur_y + lh + gutter
-        placed += 1
-    if placed == 0:
-        refused = "none of the designs could be placed"
-
-if refused is not None:
-    if img is not None:
-        img.delete()
-    _result = {"placed": 0, "skipped": skipped, "out_path": out_path, "refused": refused}
-else:
-    final_h = max(1, max_used_h)
-    try:
-        if final_h != img.get_height():
-            img.resize(sheet_w, final_h, 0, 0)
-        img.merge_visible_layers(Gimp.MergeType.CLIP_TO_IMAGE)
-        _save_checked(img, out_path)
-    except Exception as e:
-        img.delete()
+                img.delete()
+                raise
+            sheets_out.append({"path": path, "sheet_px": [sheet_w, height],
+                               "length_in": round(height / dpi, 3),
+                               "placed": len(sheet["places"])})
+            if total == 1:
+                kept = img
+            else:
+                img.delete()
+except Exception as e:
+    if refused is None:
         _result = {"placed": placed, "skipped": skipped, "out_path": out_path,
+                   "sheets": sheets_out, "notes": notes,
                    "failed": {"type": type(e).__name__, "message": str(e)}}
     else:
-        _result = {"placed": placed, "skipped": skipped,
-                   "sheet_px": [sheet_w, final_h], "out_path": out_path,
-                   "dpi": dpi, "image": img.get_id()}
+        raise
+else:
+    if refused is not None:
+        _result = {"placed": 0, "skipped": skipped, "out_path": out_path, "refused": refused,
+                   "notes": notes}
+    else:
+        _result = {"placed": placed, "skipped": skipped, "sheets": sheets_out,
+                   "total_length_in": round(sum(s["sheet_px"][1] for s in sheets_out) / dpi, 3),
+                   "dpi": dpi, "layout": layout, "columns": plan["columns"], "notes": notes}
+        if kept is not None:
+            _result.update({"sheet_px": sheets_out[0]["sheet_px"], "out_path": out_path,
+                            "image": kept.get_id()})
+finally:
+    if holder is not None:
+        holder.delete()
 """
 
 
@@ -887,9 +1046,12 @@ def _gang_report(env: dict) -> dict:
     result = env.get("result")
     if not env.get("ok") or not isinstance(result, dict):
         return env
-    reasons = ["%s: %s" % (s.get("path"), s.get("error")) for s in result.get("skipped") or []]
+    reasons = ["%s%s: %s" % (s.get("path"),
+                             " (%d copies)" % s["copies"] if (s.get("copies") or 1) > 1 else "",
+                             s.get("error")) for s in result.get("skipped") or []]
     out = dict(env)
-    out["warnings"] = list(env.get("warnings") or []) + ["skipped " + r for r in reasons]
+    out["warnings"] = (list(env.get("warnings") or []) + ["skipped " + r for r in reasons]
+                       + list(result.get("notes") or []))
     failed = result.get("failed")
     if result.get("refused"):
         etype, message = "NothingPlaced", "no gang sheet was saved: " + result["refused"]
@@ -904,13 +1066,93 @@ def _gang_report(env: dict) -> dict:
     return out
 
 
+GANG_LAYOUTS = ("rows", "grid")
+GANG_MARKS = ("none", "corners", "lines")
+
+
+def _positive(name, value, allow_zero=False):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError("%s must be a number (got %r)" % (name, value))
+    if value < 0 or (value == 0 and not allow_zero):
+        raise ValueError("%s must be %s (got %r)"
+                         % (name, "zero or more" if allow_zero else "more than zero", value))
+    return float(value)
+
+
+def _gang_color(name, value):
+    if isinstance(value, str) and value.strip():
+        return value
+    if (isinstance(value, (list, tuple)) and len(value) in (3, 4)
+            and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in value)):
+        return list(value)
+    raise ValueError("%s must be a color name, #hex or [r, g, b] (got %r)" % (name, value))
+
+
+def _gang_entries(files):
+    if not isinstance(files, (list, tuple)):
+        raise ValueError("files must be a list of paths or {path, copies, label} entries")
+    out = []
+    for i, entry in enumerate(files):
+        if isinstance(entry, str):
+            entry = {"path": entry}
+        if not isinstance(entry, dict) or not isinstance(entry.get("path"), str) \
+                or not entry["path"].strip():
+            raise ValueError("file %d must be a path or an entry with a path (got %r)"
+                             % (i + 1, entry))
+        copies = entry.get("copies", 1)
+        if isinstance(copies, bool) or not isinstance(copies, int) or copies < 1:
+            raise ValueError("file %d: copies must be a whole number of 1 or more (got %r)"
+                             % (i + 1, copies))
+        label = entry.get("label")
+        if label is None:
+            label = Path(entry["path"]).stem
+        elif not isinstance(label, str):
+            raise ValueError("file %d: label must be text (got %r)" % (i + 1, label))
+        out.append({"path": entry["path"], "copies": copies, "label": label})
+    return out
+
+
+def _gang_args(files, out_path, sheet_width_in, dpi, gutter_in, rotate, layout, columns,
+               max_length_in, cut_marks, mark_color, mark_width_pt, mark_length_in, labels,
+               label_size_pt, label_color):
+    if layout not in GANG_LAYOUTS:
+        raise ValueError("layout must be one of %s (got %r)" % (", ".join(GANG_LAYOUTS), layout))
+    if columns is not None:
+        if layout != "grid":
+            raise ValueError("columns applies to the grid layout only")
+        if isinstance(columns, bool) or not isinstance(columns, int) or columns < 1:
+            raise ValueError("columns must be a whole number of 1 or more (got %r)" % (columns,))
+    if cut_marks not in GANG_MARKS:
+        raise ValueError("cut_marks must be one of %s (got %r)"
+                         % (", ".join(GANG_MARKS), cut_marks))
+    return {
+        "files": _gang_entries(files), "out_path": out_path,
+        "sheet_width_in": _positive("sheet_width_in", sheet_width_in),
+        "dpi": _positive("dpi", dpi),
+        "gutter_in": _positive("gutter_in", gutter_in, allow_zero=True),
+        "rotate": bool(rotate), "layout": layout, "columns": columns,
+        "max_length_in": (None if max_length_in is None
+                          else _positive("max_length_in", max_length_in)),
+        "cut_marks": cut_marks, "mark_color": _gang_color("mark_color", mark_color),
+        "mark_width_pt": _positive("mark_width_pt", mark_width_pt),
+        "mark_length_in": _positive("mark_length_in", mark_length_in),
+        "labels": bool(labels), "label_size_pt": _positive("label_size_pt", label_size_pt),
+        "label_color": _gang_color("label_color", label_color),
+    }
+
+
 def _gang_sheet(ctx, files, out_path, sheet_width_in=22.0, dpi=300.0,
-                gutter_in=0.125, rotate=False):
-    return _gang_report(ctx.run(_GANG_CODE,
-                                args={"files": files, "out_path": out_path,
-                                      "sheet_width_in": sheet_width_in, "dpi": dpi,
-                                      "gutter_in": gutter_in, "rotate": rotate},
-                                undo_group=False).to_dict())
+                gutter_in=0.125, rotate=False, layout="rows", columns=None,
+                max_length_in=None, cut_marks="none", mark_color="black",
+                mark_width_pt=1.0, mark_length_in=0.125, labels=False,
+                label_size_pt=10.0, label_color="black"):
+    try:
+        args = _gang_args(files, out_path, sheet_width_in, dpi, gutter_in, rotate, layout,
+                          columns, max_length_in, cut_marks, mark_color, mark_width_pt,
+                          mark_length_in, labels, label_size_pt, label_color)
+    except ValueError as e:
+        return error_response("InvalidArgument", str(e))
+    return _gang_report(ctx.run(_GANG_CODE, args=args, undo_group=False).to_dict())
 
 
 def _bleed_and_safe(ctx, image=None, bleed_in=0.125, safe_in=0.125):
@@ -1058,18 +1300,32 @@ def register(mcp, ctx) -> None:
         return _halftone_separation(ctx, image, layer, cell_size, angle)
 
     @mcp.tool(name="gang_sheet")
-    def gang_sheet(files: list[str], out_path: str, sheet_width_in: float = 22.0,
+    def gang_sheet(files: list[str | dict], out_path: str, sheet_width_in: float = 22.0,
                    dpi: float = 300.0, gutter_in: float = 0.125,
-                   rotate: bool = False) -> dict:
-        """Lay out multiple design files on a print sheet via a left-to-right /
-        top-to-bottom shelf packer (gutter between items), growing height as
-        needed, then export a transparent PNG. A design wider than the sheet's
-        printable width is skipped with a warning; with `rotate=True`, a design
-        that fits when turned 90 degrees is rotated instead. If no design can be
-        placed, nothing is saved and the call returns ok=false with each file's
-        reason. Returns {placed, skipped, sheet_px, out_path, image}."""
-        return _gang_sheet(ctx, files, out_path, sheet_width_in, dpi,
-                           gutter_in, rotate)
+                   rotate: bool = False, layout: str = "rows", columns: int | None = None,
+                   max_length_in: float | None = None, cut_marks: str = "none",
+                   mark_color: str | list[float] = "black", mark_width_pt: float = 1.0,
+                   mark_length_in: float = 0.125, labels: bool = False,
+                   label_size_pt: float = 10.0,
+                   label_color: str | list[float] = "black") -> dict:
+        """Lay finished, print-sized design files out on transparent gang sheets.
+
+        files: paths, or entries {"path", "copies": n, "label": text}; each copy is
+        placed at the file's saved size. layout="rows" packs left to right in rows;
+        "grid" uses equal cells (the largest design) with designs centered, in
+        `columns` columns or as many as fit. A design wider than the printable width
+        is skipped with a warning; with rotate=True one that fits turned 90 degrees
+        is rotated. max_length_in starts a new sheet when the next row would pass it;
+        sheets are then saved as name-1.png, name-2.png beside out_path (one sheet is
+        saved at out_path and left open as `image`). cut_marks: "none", "corners" or
+        "lines" (a box), drawn in the gutter around each design. labels=True prints
+        each design's label (default: its file name) under it, outside the cut marks,
+        shrunk or shortened to the design's width. If nothing can be placed, nothing
+        is saved and ok=false lists each reason. Returns {placed, skipped, sheets:
+        [{path, sheet_px, length_in, placed}], total_length_in (film to buy), dpi}."""
+        return _gang_sheet(ctx, files, out_path, sheet_width_in, dpi, gutter_in, rotate,
+                           layout, columns, max_length_in, cut_marks, mark_color,
+                           mark_width_pt, mark_length_in, labels, label_size_pt, label_color)
 
     @mcp.tool(name="bleed_and_safe")
     def bleed_and_safe(image: int | str | None = None, bleed_in: float = 0.125,

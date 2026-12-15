@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import dataclasses
 import socket
+import time
 
 from .. import settings
 from . import protocol as P
@@ -26,6 +27,10 @@ class BridgeConnectionError(BridgeError):
 
 
 class BridgeAuthError(BridgeError):
+    pass
+
+
+class BridgeProtocolError(BridgeError):
     pass
 
 
@@ -61,20 +66,27 @@ class BridgeClient:
         if self.host and self.port and self.token:
             return self.host, int(self.port), self.token
         path = self.endpoint_file or P.default_endpoint_file()
-        try:
-            info = P.read_endpoint_file(path)
-        except FileNotFoundError as e:
-            raise BridgeConnectionError(
-                "GIMP bridge endpoint file not found: %s. Start GIMP with the bridge "
-                "installed; if it is not installed, run `gimp-mcp install-plugin`. "
-                "Run `gimp-mcp doctor` to diagnose." % path
-            ) from e
-        except (OSError, ValueError) as e:
-            raise BridgeConnectionError("could not read endpoint file %s: %s" % (path, e)) from e
-        host = self.host or info.get("host", "127.0.0.1")
-        port = int(self.port or info["port"])
-        token = self.token or info.get("token")
-        return host, port, token
+        deadline = time.monotonic() + (self.connect_timeout or 0)
+        while True:
+            try:
+                info = P.read_endpoint_file(path)
+                if not isinstance(info, dict):
+                    raise ValueError("not a JSON object")
+                host = self.host or info.get("host", "127.0.0.1")
+                port = int(self.port or info["port"])
+                token = self.token or info.get("token")
+                return host, port, token
+            except FileNotFoundError as e:
+                raise BridgeConnectionError(
+                    "GIMP bridge endpoint file not found: %s. Start GIMP with the bridge "
+                    "installed; if it is not installed, run `gimp-mcp install-plugin`. "
+                    "Run `gimp-mcp doctor` to diagnose." % path
+                ) from e
+            except (OSError, ValueError, KeyError, TypeError) as e:
+                if time.monotonic() >= deadline:
+                    raise BridgeConnectionError(
+                        "could not read endpoint file %s: %s" % (path, e)) from e
+            time.sleep(0.1)
 
     # ---- lifecycle --------------------------------------------------------
     def connect(self) -> None:
@@ -93,9 +105,16 @@ class BridgeClient:
         if not isinstance(resp, dict) or not resp.get("ok"):
             sock.close()
             raise BridgeAuthError("bridge rejected the auth token")
+        result = resp.get("result")
+        protocol = result.get("protocol") if isinstance(result, dict) else None
+        if protocol != P.PROTOCOL_VERSION:
+            sock.close()
+            raise BridgeProtocolError(
+                "the GIMP plug-in speaks bridge protocol %s and this server speaks %s. "
+                "Run `gimp-mcp install-plugin --force`, then restart GIMP"
+                % (protocol if protocol is not None else "unknown", P.PROTOCOL_VERSION))
         sock.settimeout(self.request_timeout)
         self._sock = sock
-        result = resp.get("result")
         self.bridge_version = result.get("bridge_version") if isinstance(result, dict) else None
         self.session = token
 

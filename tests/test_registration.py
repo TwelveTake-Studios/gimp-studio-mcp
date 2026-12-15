@@ -18,12 +18,12 @@ if SRC not in sys.path:
 from gimp_mcp.tools import register_all  # noqa: E402
 
 EXPECTED_GROUPS = 13
-EXPECTED_TOOLS = 119  # bump deliberately when adding/removing tools
+EXPECTED_TOOLS = 120  # bump deliberately when adding/removing tools
 #                      114 = 113 + list_shirt_presets (garment-colour knockout feature)
 #                      117 = 114 + offset_content + seam_check + normalize (TTUpscale backlog)
 #                      118 = 117 + cutout_color (0.3.0 cutout-quality: crisp hard knockout)
 #                      119 = 118 + foreground_select (0.3.0: SIOX/matting subject extraction)
-#                      With GIMP_MCP_NO_EXEC=1 the count is 118 (gimp_exec opted out).
+#                      With GIMP_MCP_NO_EXEC=1 the count is 119 (gimp_exec opted out).
 
 # Tools added in the TTUpscale backlog pass — pin their presence so a rename/drop is loud.
 _TTUPSCALE_TOOLS = ("offset_content", "seam_check", "normalize")
@@ -104,3 +104,8 @@ def test_gimp_exec_opt_out(monkeypatch):
     assert len(mcp.tools) == EXPECTED_TOOLS - 1
     dups = sorted({n for n in mcp.tools if mcp.tools.count(n) > 1})
     assert not dups, f"duplicate @mcp.tool names: {dups}"
+
+
+def test_recolor_is_registered():
+    mcp, _ = _register()
+    assert "recolor" in mcp.tools

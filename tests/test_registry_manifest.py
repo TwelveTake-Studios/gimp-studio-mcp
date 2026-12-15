@@ -31,3 +31,17 @@ def test_readme_carries_the_registry_ownership_marker():
 def test_the_registry_launch_command_exists():
     identifier = MANIFEST["packages"][0]["identifier"]
     assert re.search(rf'^{re.escape(identifier)}\s*=\s*"gimp_mcp\.cli:main"', PYPROJECT, re.M)
+
+
+def test_readme_version_matches_the_package():
+    readme = (REPO / "README.md").read_text(encoding="utf-8")
+    shown = re.search(r"^\*\*Version:\*\* (\S+)", readme, re.M)
+    assert shown and shown.group(1) == pyproject_version()
+
+
+def test_readme_images_exist():
+    readme = (REPO / "README.md").read_text(encoding="utf-8")
+    names = re.findall(r"/main/images/([\w.-]+)\)", readme)
+    assert names
+    for name in names:
+        assert (REPO / "images" / name).is_file(), name

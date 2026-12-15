@@ -68,7 +68,7 @@ def register(mcp, ctx) -> None:
 
             Runs arbitrary host code by design (same trust boundary as the local user);
             set GIMP_MCP_NO_EXEC=1 to skip registering this tool. See SECURITY.md."""
-            return ctx.run(code, undo_group=undo_group).to_dict()
+            return ctx.exec_code(code, undo_group=undo_group).to_dict()
 
     @mcp.tool(name="reset_namespace")
     def reset_namespace(scope: str = "soft") -> dict:

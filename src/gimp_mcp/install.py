@@ -133,14 +133,14 @@ def doctor(gimp_dir: str | None = None, headless: bool = False) -> tuple[bool, l
         lines.append("bridge       : INSTALLED (%s) v%s" % (st["target"], st["installed_version"]))
         if os.name == "posix" and st["executable"] is False:
             ok = False
-            lines.append("  ! NOT executable — GIMP will ignore it. Re-run install-plugin.")
+            lines.append("  ! NOT executable - GIMP will ignore it. Re-run install-plugin.")
         if st["installed_version"] != st["source_version"]:
-            lines.append("  ! version mismatch: installed v%s vs package v%s — run "
+            lines.append("  ! version mismatch: installed v%s vs package v%s - run "
                          "`gimp-mcp install-plugin --force`"
                          % (st["installed_version"], st["source_version"]))
     else:
         ok = False
-        lines.append("bridge       : NOT INSTALLED — run `gimp-mcp install-plugin`")
+        lines.append("bridge       : NOT INSTALLED - run `gimp-mcp install-plugin`")
 
     # GIMP executable
     from .bridge import launcher
@@ -167,7 +167,7 @@ def doctor(gimp_dir: str | None = None, headless: bool = False) -> tuple[bool, l
             finally:
                 client.close()
             if info.ok:
-                lines.append("live bridge  : REACHABLE — GIMP %s, bridge v%s (pid %s)"
+                lines.append("live bridge  : REACHABLE - GIMP %s, bridge v%s (pid %s)"
                              % (info.result.get("gimp_version"),
                                 info.result.get("bridge_version"),
                                 info.result.get("pid")))

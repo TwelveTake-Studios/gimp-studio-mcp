@@ -118,3 +118,50 @@ def test_set_active_image_rejects_an_unknown_image(gimp, groups):
     r = gimp.set_active_image(987654).to_dict()
     assert r["ok"] is False
     assert r["error"]["type"] == "StaleHandle"
+
+
+def _exec_target(gimp, code="_result = find_image().get_id()"):
+    r = gimp.exec_code(code).to_dict()
+    assert r["ok"], r["error"]
+    return r["result"]
+
+
+def test_gimp_exec_find_image_skips_a_checkpoint_copy(gimp, groups):
+    document, safety, _session = groups
+    a = _new(document, gimp, "a")
+    copy = None
+    try:
+        cp = safety._checkpoint(gimp, a)
+        assert cp["ok"], cp["error"]
+        copy = cp["result"]["snapshot_image_id"]
+        assert _exec_target(gimp) == a
+        assert _exec_target(gimp, "_result = find_drawable().get_image().get_id()") == a
+    finally:
+        _delete(gimp, a)
+        if copy is not None:
+            _delete(gimp, copy)
+
+
+def test_gimp_exec_follows_set_active_image(gimp, groups):
+    document, _safety, _session = groups
+    a = _new(document, gimp, "a")
+    b = _new(document, gimp, "b")
+    try:
+        assert _exec_target(gimp) == b
+        assert gimp.set_active_image(a).ok
+        assert _exec_target(gimp) == a
+        assert _exec_target(gimp, "_result = find_image(%d).get_id()" % b) == b
+    finally:
+        _delete(gimp, a)
+        _delete(gimp, b)
+
+
+def test_gimp_exec_works_after_a_namespace_reset(gimp, groups):
+    document, _safety, _session = groups
+    a = _new(document, gimp, "a")
+    try:
+        assert _exec_target(gimp) == a
+        assert gimp.call("reset_namespace", "soft").ok
+        assert _exec_target(gimp) == a
+    finally:
+        _delete(gimp, a)

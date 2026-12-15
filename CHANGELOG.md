@@ -6,6 +6,55 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-15
+
+No plug-in reinstall is needed: the bridge stays at version 0.5.0, and all new code runs in the
+server, not inside GIMP.
+
+### Added
+- **`recolor` changes ink colors.** It swaps one or more ink colors in a layer at once, for a
+  colorway or a light-shirt version. Every pixel is matched against the original art, so swapping
+  red to white and white to black in one call does not turn the red black. Matched pixels keep
+  their shading and the edges blend (`tolerance` 0.15 and `softness` 0.05 by default);
+  `keep_shading=False` paints the exact new color. With `to` alone, every visible pixel becomes
+  that color. Transparency never changes, and an active selection limits the change. The result
+  reports how much of the art each swap changed. It warns when a swap matched nothing, changed
+  nearly all of the art, or only partly changed many pixels, which usually means a neighboring
+  ink was tinted. The server now has 120 tools.
+- **Gang sheet copies.** `files` takes entries with `copies` and a `label`, alongside plain paths.
+- **Gang sheet grid.** `layout="grid"` puts designs in equal cells, centered, in `columns` columns
+  or as many as fit.
+- **Long orders across several sheets.** `max_length_in` starts a new sheet when the next row would
+  pass it, and the sheets are saved as name-1.png, name-2.png beside `out_path`. A design longer
+  than the limit is left off with a warning.
+- **Cut marks and labels.** `cut_marks="corners"` or `"lines"` draws marks in the gap around each
+  design; their color, width and corner length are settings. `labels=True` prints each design's
+  label, by default its file name, under it and outside its marks, shrunk or shortened to the
+  design's width.
+- **Film length.** The result lists every sheet with its length in inches and gives
+  `total_length_in`, the film to buy.
+
+### Changed
+- **`gang_sheet` keeps its old behavior by default.** Plain paths with no new settings give the
+  same sheet as 0.4.1, with the same result fields.
+- **The README is rebuilt:** what the server does for transfers, gang sheets and image editing,
+  with screenshots, example requests, the shirt presets and a full tool reference.
+- **The AI instructions** describe `recolor` and the new gang sheet settings.
+
+### Fixed
+- **`gimp_exec` works on the active image.** Code that calls `find_image()` or `find_drawable()`
+  without an image now gets the image the other tools use, instead of GIMP's newest image, which
+  right after a checkpoint is the checkpoint copy.
+- **A relocated GIMP profile is found.** With `GIMP3_DIRECTORY` set, the server looks for the
+  running GIMP in that folder, as `install-plugin`, `doctor` and the headless GIMP already did.
+- **`gimp-mcp doctor` prints in any console.** Its output uses plain characters, and a character
+  the console cannot show is written as an escape instead of stopping the command.
+- **A half-written connection file no longer fails the start.** The server waits for the file to
+  be complete, within the start timeout for a headless GIMP and the connect timeout for an open
+  one.
+- **A mismatched plug-in is reported.** If the plug-in in GIMP speaks a different bridge protocol,
+  every call stops with an error that names `gimp-mcp install-plugin --force`.
+
 ## [0.4.1] - 2026-12-15
 
 No plug-in reinstall is needed: the bridge stays at version 0.5.0, and its only new code runs in
@@ -342,7 +391,8 @@ bridge, verified against real GIMP **3.0.4** and **3.2.4**.
   over stdio) and scrubs `PYTHONPATH` / `PYTHONHOME` so the external venv never
   leaks into GIMP's Python.
 
-[Unreleased]: https://github.com/TwelveTake-Studios/gimp-studio-mcp/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/TwelveTake-Studios/gimp-studio-mcp/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/TwelveTake-Studios/gimp-studio-mcp/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/TwelveTake-Studios/gimp-studio-mcp/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/TwelveTake-Studios/gimp-studio-mcp/compare/v0.3.4...v0.4.0
 [0.3.4]: https://github.com/TwelveTake-Studios/gimp-studio-mcp/compare/v0.3.3...v0.3.4

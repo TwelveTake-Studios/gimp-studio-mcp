@@ -32,3 +32,5 @@ tmp/
 
 # Test artifacts (rendered images, golden diffs output)
 tests/_output/
+
+docs/page-screenshots/

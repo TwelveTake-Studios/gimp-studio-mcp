@@ -34,10 +34,15 @@ def _cmd_uninstall(args) -> int:
     return 0
 
 
+def _emit(text: str) -> None:
+    encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+    print(text.encode(encoding, "backslashreplace").decode(encoding))
+
+
 def _cmd_doctor(args) -> int:
     ok, lines = install.doctor(gimp_dir=args.gimp_dir, headless=args.headless)
-    print("\n".join(lines))
-    print("\n%s" % ("OK" if ok else "PROBLEMS FOUND"))
+    _emit("\n".join(lines))
+    _emit("\n%s" % ("OK" if ok else "PROBLEMS FOUND"))
     return 0 if ok else 1
 
 

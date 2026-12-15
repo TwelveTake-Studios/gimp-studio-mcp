@@ -45,6 +45,32 @@ del _gimpmcp_pick_image
 """
 
 
+_ACTIVE_HOOK_CODE = """
+_gimpmcp_active = args.get("image")
+if not getattr(globals().get("find_image"), "_gimpmcp_hook", False):
+    _gimpmcp_find_image = find_image
+    _gimpmcp_find_drawable = find_drawable
+
+    def _gimpmcp_resolve(spec):
+        if spec is not None or _gimpmcp_active is None:
+            return spec
+        try:
+            _gimpmcp_find_image(_gimpmcp_active)
+        except ValueError:
+            return None
+        return _gimpmcp_active
+
+    def find_image(spec=None):
+        return _gimpmcp_find_image(_gimpmcp_resolve(spec))
+
+    def find_drawable(image=None, layer=None):
+        return _gimpmcp_find_drawable(_gimpmcp_resolve(image), layer)
+
+    find_image._gimpmcp_hook = True
+    find_drawable._gimpmcp_hook = True
+"""
+
+
 def connection_failure(exc: BaseException) -> BridgeResponse:
     message = str(exc) or type(exc).__name__
     if "gimp-mcp doctor" not in message:
@@ -152,6 +178,22 @@ class GimpContext:
                     image = target
             return self._with_notices(client.exec(code, args=args, image=image,
                                                   undo_group=undo_group, timeout=timeout))
+        except BridgeError as e:
+            return connection_failure(e)
+
+    def exec_code(self, code: str, *, undo_group: bool = True) -> BridgeResponse:
+        try:
+            client = self._ready_client()
+            target = self._default_image(client)
+            if isinstance(target, BridgeResponse):
+                target = None
+            hooked = client.exec(_ACTIVE_HOOK_CODE, args={"image": target}, undo_group=False)
+            if not hooked.ok:
+                return self._with_notices(hooked)
+            response = client.exec(code, image=target, undo_group=undo_group)
+            if response.error is None or response.error.type != "Timeout":
+                client.exec("_gimpmcp_active = None", undo_group=False)
+            return self._with_notices(response)
         except BridgeError as e:
             return connection_failure(e)
 

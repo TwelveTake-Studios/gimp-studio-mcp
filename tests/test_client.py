@@ -136,7 +136,8 @@ def test_server_closes_mid_stream_raises_connection_error():
         conn, _ = srv.accept()
         # consume auth, ack it, then read one request and hang up rudely.
         P.recv_message(conn)
-        P.send_message(conn, P.ok_response({"authed": True}))
+        P.send_message(conn, P.ok_response({"authenticated": True,
+                                            "protocol": P.PROTOCOL_VERSION}))
         P.recv_message(conn)
         conn.close()
 

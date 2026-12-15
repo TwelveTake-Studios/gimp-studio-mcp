@@ -76,6 +76,14 @@ def find_gimp_console(explicit: str | None = None) -> str:
 # ---------------------------------------------------------------------------
 # Headless spawn
 # ---------------------------------------------------------------------------
+def endpoint_complete(path: str) -> bool:
+    try:
+        info = P.read_endpoint_file(path)
+    except (OSError, ValueError):
+        return False
+    return isinstance(info, dict) and bool(info.get("port")) and bool(info.get("token"))
+
+
 class HeadlessGimp:
     """A server-spawned headless GIMP plus its connected client."""
 
@@ -146,7 +154,7 @@ def launch_headless(
     )
 
     deadline = time.monotonic() + wait
-    while not os.path.exists(endpoint_file):
+    while not endpoint_complete(endpoint_file):
         if proc.poll() is not None:
             raise BridgeConnectionError(
                 "headless GIMP exited (code %s) before its bridge started. If the bridge "

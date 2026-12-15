@@ -343,9 +343,13 @@ def gimp_user_dir() -> str:
     prefer the 3.x dir whose endpoint file is freshest (the live GIMP that most
     recently published one), then the highest-version 3.x dir, then a ``3.0``
     fallback so a clean machine still resolves. An endpoint file left by a GIMP that
-    is no longer running does not count. (``GIMP3_DIRECTORY`` and an explicit
-    ``GIMP_MCP_ENDPOINT_FILE`` still override this upstream.)
+    is no longer running does not count. ``GIMP3_DIRECTORY``, GIMP's own setting for
+    a relocated profile folder, wins over all of this; an explicit
+    ``GIMP_MCP_ENDPOINT_FILE`` wins over the directory in ``default_endpoint_file``.
     """
+    relocated = os.environ.get("GIMP3_DIRECTORY")
+    if relocated:
+        return relocated
     base = _gimp_config_base()
     dirs = _gimp_3x_config_dirs(base)
     with_ep = [d for d in dirs if endpoint_is_live(os.path.join(d, ENDPOINT_FILENAME))]

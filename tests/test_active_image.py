@@ -235,3 +235,104 @@ def test_a_new_gimp_session_forgets_the_choice(ctx_and_client):
     assert client.picks()[0]["args"]["want"] is None
     assert client.picks()[0]["args"]["horizon"] is None
     assert ctx.active_image is None
+
+
+class FakeFind:
+    def __init__(self, open_ids=(1, 2, 3)) -> None:
+        self.open_ids = set(open_ids)
+        self.image_calls: list = []
+        self.drawable_calls: list = []
+
+    def find_image(self, spec=None):
+        self.image_calls.append(spec)
+        if spec is not None and spec not in self.open_ids:
+            raise ValueError("StaleHandle: no valid image with id %r" % spec)
+        return spec
+
+    def find_drawable(self, image=None, layer=None):
+        self.drawable_calls.append((image, layer))
+        return (image, layer)
+
+
+def hooked_namespace(active, finder=None):
+    finder = finder or FakeFind()
+    ns = {"find_image": finder.find_image, "find_drawable": finder.find_drawable,
+          "args": {"image": active}}
+    exec(server._ACTIVE_HOOK_CODE, ns)
+    return ns, finder
+
+
+def test_exec_code_find_image_without_an_argument_uses_the_active_image():
+    ns, finder = hooked_namespace(2)
+    assert ns["find_image"]() == 2
+    assert ns["find_image"](3) == 3
+    assert ns["find_drawable"]() == (2, None)
+    assert ns["find_drawable"](1, "Logo") == (1, "Logo")
+
+
+def test_exec_code_with_no_active_image_keeps_gimps_first_image():
+    ns, finder = hooked_namespace(None)
+    ns["find_image"]()
+    assert finder.image_calls[-1] is None
+
+
+def test_exec_code_falls_back_when_the_active_image_was_closed():
+    ns, finder = hooked_namespace(2)
+    finder.open_ids.discard(2)
+    ns["find_image"]()
+    assert finder.image_calls[-1] is None
+
+
+def test_the_hook_is_installed_once_and_follows_the_latest_active_image():
+    ns, finder = hooked_namespace(2)
+    first = ns["find_image"]
+    ns["args"] = {"image": 3}
+    exec(server._ACTIVE_HOOK_CODE, ns)
+    assert ns["find_image"] is first
+    assert ns["find_image"]() == 3
+
+
+def test_the_hook_is_reinstalled_after_a_namespace_reset():
+    ns, finder = hooked_namespace(2)
+    ns["find_image"] = finder.find_image
+    ns["find_drawable"] = finder.find_drawable
+    ns["args"] = {"image": 1}
+    exec(server._ACTIVE_HOOK_CODE, ns)
+    assert ns["find_image"]() == 1
+
+
+def test_exec_code_runs_user_code_against_the_active_image(ctx_and_client):
+    ctx, client = ctx_and_client
+    response = ctx.exec_code("USER", undo_group=True)
+    assert response.ok
+    codes = [c["code"] for c in client.calls]
+    assert codes == [server._PICK_IMAGE_CODE, server._ACTIVE_HOOK_CODE, "USER",
+                     "_gimpmcp_active = None"]
+    hook, user = client.calls[1], client.calls[2]
+    assert hook["args"] == {"image": 4}
+    assert user["image"] == 4 and user["undo_group"] is True and user["args"] is None
+
+
+def test_exec_code_still_runs_when_only_checkpoint_copies_are_open(ctx_and_client):
+    ctx, client = ctx_and_client
+    client.pick_result = {"image": None, "open": 2, "newest": 2, "checkpoint": False}
+    response = ctx.exec_code("USER")
+    assert response.ok
+    assert client.calls[1]["args"] == {"image": None}
+    assert client.calls[2]["code"] == "USER"
+
+
+def test_exec_code_does_not_queue_behind_a_timed_out_operation(ctx_and_client):
+    ctx, client = ctx_and_client
+    original = client.exec
+
+    def exec_(code, **kw):
+        if code == "USER":
+            client.calls.append({"code": code})
+            return BridgeResponse(ok=False, error=BridgeError("Timeout", "too slow"))
+        return original(code, **kw)
+
+    client.exec = exec_
+    response = ctx.exec_code("USER")
+    assert response.error.type == "Timeout"
+    assert client.calls[-1]["code"] == "USER"

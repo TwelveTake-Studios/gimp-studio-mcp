@@ -41,8 +41,10 @@ class FakeBridgeServer:
     """
 
     def __init__(self, token: str | None = None, host: str = "127.0.0.1",
-                 bridge_version: str | None = None) -> None:
+                 bridge_version: str | None = None,
+                 protocol: int | None = P.PROTOCOL_VERSION) -> None:
         self.token = token if token is not None else P.new_token()
+        self.protocol = protocol
         self.host = host
         self.bridge_version = bridge_version
         self.conns: list[socket.socket] = []
@@ -133,7 +135,9 @@ class FakeBridgeServer:
             if not P.tokens_equal(tok, self.token):
                 P.send_message(conn, P.error_response("AuthError", "bad token"))
                 return
-            authed = {"authed": True}
+            authed = {"authenticated": True}
+            if self.protocol is not None:
+                authed["protocol"] = self.protocol
             if self.bridge_version is not None:
                 authed["bridge_version"] = self.bridge_version
             P.send_message(conn, P.ok_response(authed))
