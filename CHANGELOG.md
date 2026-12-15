@@ -6,6 +6,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-15
+
+No plug-in reinstall is needed: the bridge stays at version 0.5.0.
+
+### Changed
+- **A missing plug-in is reported in 15 seconds instead of 60.** When the server starts a
+  background GIMP and the plug-in is in none of GIMP's profile folders, it stops waiting after
+  15 seconds and says to run `gimp-mcp install-plugin`, naming the folders it checked. A plug-in
+  found there keeps the full start wait. The new `GIMP_MCP_MISSING_PLUGIN_TIMEOUT` setting changes
+  the 15 seconds, for a plug-in installed in another folder GIMP loads plug-ins from.
+- **`gimp-mcp doctor`** shows the new wait on its timeouts line.
+- **The README and the AI instructions** describe the new error and what to do about it.
+
 ## [0.5.0] - 2026-12-15
 
 No plug-in reinstall is needed: the bridge stays at version 0.5.0, and all new code runs in the
@@ -391,7 +404,8 @@ bridge, verified against real GIMP **3.0.4** and **3.2.4**.
   over stdio) and scrubs `PYTHONPATH` / `PYTHONHOME` so the external venv never
   leaks into GIMP's Python.
 
-[Unreleased]: https://github.com/TwelveTake-Studios/gimp-studio-mcp/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/TwelveTake-Studios/gimp-studio-mcp/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/TwelveTake-Studios/gimp-studio-mcp/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/TwelveTake-Studios/gimp-studio-mcp/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/TwelveTake-Studios/gimp-studio-mcp/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/TwelveTake-Studios/gimp-studio-mcp/compare/v0.3.4...v0.4.0

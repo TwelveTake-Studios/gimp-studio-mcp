@@ -7,8 +7,9 @@ import time
 
 import pytest
 
-from gimp_mcp import settings
+from gimp_mcp import install, settings
 from gimp_mcp.bridge import launcher
+from gimp_mcp.bridge import protocol as P
 from gimp_mcp.bridge.client import BridgeClient, BridgeConnectionError
 from gimp_mcp.server import GimpContext
 from gimp_mcp.tools import session
@@ -54,21 +55,25 @@ def test_timeout_defaults(monkeypatch):
     assert settings.operation_timeout() == 120.0
     assert settings.start_timeout() == 60.0
     assert settings.connect_timeout() == 10.0
+    assert settings.missing_plugin_timeout() == 15.0
     assert settings.problems() == []
 
 
 def test_timeout_names_follow_the_project_prefix():
     assert set(settings.TIMEOUT_DEFAULTS) == {
-        "GIMP_MCP_OPERATION_TIMEOUT", "GIMP_MCP_START_TIMEOUT", "GIMP_MCP_CONNECT_TIMEOUT"}
+        "GIMP_MCP_OPERATION_TIMEOUT", "GIMP_MCP_START_TIMEOUT", "GIMP_MCP_CONNECT_TIMEOUT",
+        "GIMP_MCP_MISSING_PLUGIN_TIMEOUT"}
 
 
 def test_timeouts_follow_the_environment(monkeypatch):
     monkeypatch.setenv("GIMP_MCP_OPERATION_TIMEOUT", "600")
     monkeypatch.setenv("GIMP_MCP_START_TIMEOUT", "180.5")
     monkeypatch.setenv("GIMP_MCP_CONNECT_TIMEOUT", "2")
+    monkeypatch.setenv("GIMP_MCP_MISSING_PLUGIN_TIMEOUT", "30")
     assert settings.operation_timeout() == 600.0
     assert settings.start_timeout() == 180.5
     assert settings.connect_timeout() == 2.0
+    assert settings.missing_plugin_timeout() == 30.0
     assert settings.problems() == []
 
 
@@ -129,16 +134,118 @@ class _SilentProcess:
         self.terminated = True
 
 
-def test_headless_start_timeout_follows_the_setting(monkeypatch, tmp_path):
-    monkeypatch.setenv("GIMP_MCP_EXE", sys.executable)
-    monkeypatch.setenv("GIMP_MCP_START_TIMEOUT", "0.5")
-    monkeypatch.setattr(launcher.subprocess, "Popen", _SilentProcess)
+def _plugin(found: bool, monkeypatch, where: str = "/gimp/3.2/plug-ins"):
+    monkeypatch.setattr(install, "plugin_found", lambda: (found, [where]))
+
+
+def _timed_launch(tmp_path):
     started = time.monotonic()
     with pytest.raises(BridgeConnectionError) as info:
         launcher.launch_headless(endpoint_file=str(tmp_path / "endpoint.json"))
-    elapsed = time.monotonic() - started
+    return time.monotonic() - started, str(info.value)
+
+
+@pytest.fixture
+def silent_gimp(monkeypatch):
+    for name in settings.TIMEOUT_DEFAULTS:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("GIMP_MCP_EXE", sys.executable)
+    monkeypatch.setattr(launcher.subprocess, "Popen", _SilentProcess)
+
+
+def test_headless_start_timeout_follows_the_setting(monkeypatch, tmp_path, silent_gimp):
+    _plugin(True, monkeypatch)
+    monkeypatch.setenv("GIMP_MCP_START_TIMEOUT", "0.5")
+    elapsed, message = _timed_launch(tmp_path)
     assert 0.4 <= elapsed < 5.0
-    message = str(info.value)
     assert "GIMP_MCP_START_TIMEOUT" in message
     assert "gimp-mcp install-plugin" in message
     assert "gimp-mcp doctor" in message
+
+
+def test_a_found_plugin_keeps_the_full_start_wait(monkeypatch, tmp_path, silent_gimp):
+    _plugin(True, monkeypatch)
+    monkeypatch.setenv("GIMP_MCP_START_TIMEOUT", "1.2")
+    monkeypatch.setenv("GIMP_MCP_MISSING_PLUGIN_TIMEOUT", "0.3")
+    elapsed, message = _timed_launch(tmp_path)
+    assert elapsed >= 1.1
+    assert "within 1.2 seconds" in message
+
+
+def test_a_missing_plugin_gets_the_shorter_wait(monkeypatch, tmp_path, silent_gimp):
+    _plugin(False, monkeypatch, where="/nowhere/3.2/plug-ins")
+    monkeypatch.setenv("GIMP_MCP_START_TIMEOUT", "30")
+    monkeypatch.setenv("GIMP_MCP_MISSING_PLUGIN_TIMEOUT", "0.5")
+    elapsed, message = _timed_launch(tmp_path)
+    assert 0.4 <= elapsed < 5.0
+    assert "within 0.5 seconds" in message
+    assert "not installed in /nowhere/3.2/plug-ins" in message
+    assert "gimp-mcp install-plugin" in message
+    assert "GIMP_MCP_MISSING_PLUGIN_TIMEOUT" in message
+    assert "gimp-mcp doctor" in message
+
+
+def test_the_missing_plugin_wait_defaults_to_15_seconds(monkeypatch, tmp_path, silent_gimp):
+    _plugin(False, monkeypatch)
+    clock = iter([0.0, 14.9, 15.1])
+    monkeypatch.setattr(launcher.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(launcher.time, "sleep", lambda s: None)
+    with pytest.raises(BridgeConnectionError) as info:
+        launcher.launch_headless(endpoint_file=str(tmp_path / "endpoint.json"))
+    assert "within 15 seconds" in str(info.value)
+
+
+def test_a_shorter_start_timeout_still_wins(monkeypatch, tmp_path, silent_gimp):
+    _plugin(False, monkeypatch)
+    monkeypatch.setenv("GIMP_MCP_START_TIMEOUT", "0.4")
+    monkeypatch.setenv("GIMP_MCP_MISSING_PLUGIN_TIMEOUT", "30")
+    elapsed, message = _timed_launch(tmp_path)
+    assert elapsed < 5.0
+    assert "within 0.4 seconds" in message
+    assert "raise GIMP_MCP_START_TIMEOUT" in message
+
+
+def test_an_explicit_wait_skips_the_plugin_check(monkeypatch, tmp_path, silent_gimp):
+    _plugin(False, monkeypatch)
+    started = time.monotonic()
+    with pytest.raises(BridgeConnectionError) as info:
+        launcher.launch_headless(endpoint_file=str(tmp_path / "endpoint.json"), wait=0.6)
+    assert time.monotonic() - started >= 0.5
+    assert "not installed in" not in str(info.value)
+
+
+def _bridge_file(plugins: str):
+    folder = os.path.join(plugins, install.PLUGIN_FOLDER)
+    os.makedirs(folder)
+    open(os.path.join(folder, install.PLUGIN_FOLDER + ".py"), "w").close()
+
+
+def test_plugin_found_in_any_gimp_3x_folder(monkeypatch, tmp_path):
+    monkeypatch.delenv("GIMP3_DIRECTORY", raising=False)
+    monkeypatch.setattr(P, "_gimp_config_base", lambda: str(tmp_path))
+    os.makedirs(tmp_path / "3.0")
+    os.makedirs(tmp_path / "3.2")
+    found, checked = install.plugin_found()
+    assert found is False
+    assert checked == [str(tmp_path / "3.0" / "plug-ins"), str(tmp_path / "3.2" / "plug-ins")]
+    _bridge_file(str(tmp_path / "3.0" / "plug-ins"))
+    assert install.plugin_found()[0] is True
+
+
+def test_plugin_found_follows_a_relocated_profile(monkeypatch, tmp_path):
+    monkeypatch.setattr(P, "_gimp_config_base", lambda: str(tmp_path / "default"))
+    _bridge_file(str(tmp_path / "default" / "3.2" / "plug-ins"))
+    monkeypatch.setenv("GIMP3_DIRECTORY", str(tmp_path / "moved"))
+    found, checked = install.plugin_found()
+    assert found is False
+    assert checked == [str(tmp_path / "moved" / "plug-ins")]
+    _bridge_file(str(tmp_path / "moved" / "plug-ins"))
+    assert install.plugin_found()[0] is True
+
+
+def test_plugin_check_on_a_machine_with_no_gimp_folder(monkeypatch, tmp_path):
+    monkeypatch.delenv("GIMP3_DIRECTORY", raising=False)
+    monkeypatch.setattr(P, "_gimp_config_base", lambda: str(tmp_path / "none"))
+    found, checked = install.plugin_found()
+    assert found is False
+    assert checked == [str(tmp_path / "none" / "3.0" / "plug-ins")]

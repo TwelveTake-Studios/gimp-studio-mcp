@@ -9,7 +9,7 @@ from mcp.client.session import ClientSession
 from mcp.shared.memory import create_client_server_memory_streams
 
 import gimp_mcp
-from gimp_mcp import cli, install
+from gimp_mcp import cli, install, settings
 from gimp_mcp.bridge import protocol as P
 from gimp_mcp.bridge.protocol import BridgeResponse
 from gimp_mcp.server import GimpContext, build_server
@@ -90,8 +90,7 @@ def _status(version: str) -> dict:
 
 
 def test_status_warns_about_an_older_bridge(monkeypatch):
-    for name in ("GIMP_MCP_OPERATION_TIMEOUT", "GIMP_MCP_START_TIMEOUT",
-                 "GIMP_MCP_CONNECT_TIMEOUT"):
+    for name in settings.TIMEOUT_DEFAULTS:
         monkeypatch.delenv(name, raising=False)
     envelope = _status("0.4.0")
     assert envelope["ok"] is True
@@ -100,8 +99,7 @@ def test_status_warns_about_an_older_bridge(monkeypatch):
 
 
 def test_status_is_quiet_for_the_shipped_bridge(monkeypatch):
-    for name in ("GIMP_MCP_OPERATION_TIMEOUT", "GIMP_MCP_START_TIMEOUT",
-                 "GIMP_MCP_CONNECT_TIMEOUT"):
+    for name in settings.TIMEOUT_DEFAULTS:
         monkeypatch.delenv(name, raising=False)
     assert _status(install.source_bridge_version())["warnings"] == []
 
@@ -117,15 +115,15 @@ def test_doctor_warns_about_an_older_live_bridge(tmp_path, monkeypatch, bridge_f
     endpoint = str(tmp_path / P.ENDPOINT_FILENAME)
     bridge.write_endpoint(endpoint)
     monkeypatch.setenv(P.ENV_ENDPOINT, endpoint)
-    for name in ("GIMP_MCP_OPERATION_TIMEOUT", "GIMP_MCP_START_TIMEOUT",
-                 "GIMP_MCP_CONNECT_TIMEOUT"):
+    for name in settings.TIMEOUT_DEFAULTS:
         monkeypatch.delenv(name, raising=False)
     _ok, lines = install.doctor(gimp_dir=str(tmp_path))
     report = "\n".join(lines)
     assert "live bridge  : REACHABLE" in report
     assert "running bridge 0.4.0" in report
     assert "gimp-mcp install-plugin --force" in report
-    assert "timeouts     : operation 120 s, start 60 s, connect 10 s" in report
+    assert ("timeouts     : operation 120 s, start 60 s (15 s with no plug-in found), "
+            "connect 10 s") in report
 
 
 def test_doctor_is_quiet_for_the_shipped_bridge(tmp_path, monkeypatch, bridge_factory):

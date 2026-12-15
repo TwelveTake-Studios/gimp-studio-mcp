@@ -31,6 +31,7 @@ GOTCHAS
 - fill fills the WHOLE drawable and ignores the active selection - to fill only a selection use bucket_fill, or edit_fill via gimp_exec. lock_alpha to recolor without touching transparency.
 - trim_to_content trims to the FULL alpha bbox (any alpha > 0) - remove faint stray/dust edge alpha FIRST (threshold_alpha/clean, or scan for the true box) or it inflates and mis-sizes the print.
 - gimp_exec whose code deletes its OWN image should pass undo_group=False.
+- If the first call fails saying the GIMP plug-in is not installed, don't retry: the server found no plug-in and gave up after 15 seconds (GIMP_MCP_MISSING_PLUGIN_TIMEOUT). Tell the user to run `gimp-mcp install-plugin`, restart GIMP if it is open, then try again. If they installed the plug-in in another folder GIMP loads plug-ins from, they raise that setting.
 - histogram defaults to perceptual space (matches get_bitmap/levels); use space='gimp' for native PDB stats. Other GIMP-3 quirks are absorbed by the compat layer.
 
 ESCAPE HATCH & DISCOVERY

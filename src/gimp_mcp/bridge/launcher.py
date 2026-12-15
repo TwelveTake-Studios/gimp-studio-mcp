@@ -122,8 +122,18 @@ def launch_headless(
     The bridge auto-starts (no batch glue needed); we pass it a private endpoint
     file path via env so it never collides with a live GIMP's default endpoint.
     """
+    missing_from: list[str] | None = None
+    wait_setting = settings.START_TIMEOUT
     if wait is None:
+        from .. import install
+
         wait = settings.start_timeout()
+        found, checked = install.plugin_found()
+        if not found:
+            missing_from = checked
+            if settings.missing_plugin_timeout() < wait:
+                wait = settings.missing_plugin_timeout()
+                wait_setting = settings.MISSING_PLUGIN_TIMEOUT
     try:
         exe = find_gimp_console(gimp_exe)
     except FileNotFoundError as e:
@@ -165,6 +175,13 @@ def launch_headless(
                 proc.terminate()
             except Exception:
                 pass
+            if missing_from is not None:
+                raise BridgeConnectionError(
+                    "headless GIMP did not start its bridge within %g seconds, and the GIMP "
+                    "plug-in is not installed in %s. Run `gimp-mcp install-plugin`, then try "
+                    "again. If the plug-in is installed in another folder GIMP loads plug-ins "
+                    "from, raise %s; run `gimp-mcp doctor` to diagnose."
+                    % (wait, " or ".join(missing_from), wait_setting))
             raise BridgeConnectionError(
                 "headless GIMP did not start its bridge within %g seconds (%s). If the "
                 "bridge is not installed, run `gimp-mcp install-plugin`; run `gimp-mcp "

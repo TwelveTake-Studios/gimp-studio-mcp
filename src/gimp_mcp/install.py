@@ -106,6 +106,20 @@ def uninstall_plugin(gimp_dir: str | None = None) -> dict:
     return {"removed": existed, "path": dst}
 
 
+def known_plugin_dirs() -> list[str]:
+    relocated = os.environ.get("GIMP3_DIRECTORY")
+    if relocated:
+        return [os.path.join(relocated, "plug-ins")]
+    dirs = P._gimp_3x_config_dirs(P._gimp_config_base())
+    return [os.path.join(d, "plug-ins") for d in dirs] or [plugins_dir()]
+
+
+def plugin_found() -> tuple[bool, list[str]]:
+    dirs = known_plugin_dirs()
+    found = any(os.path.isfile(os.path.join(d, PLUGIN_FOLDER, PLUGIN_FOLDER + ".py")) for d in dirs)
+    return found, dirs
+
+
 def plugin_status(gimp_dir: str | None = None) -> dict:
     dst, main = _target_paths(gimp_dir)
     installed = os.path.isfile(main)

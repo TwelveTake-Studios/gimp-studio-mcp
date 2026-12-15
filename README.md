@@ -20,7 +20,7 @@ a shirt," or name the exact tolerance, size and resolution you want. You direct 
 assistant carries it out in GIMP, in the window you have open or in a GIMP it starts in the
 background.
 
-**Version:** 0.5.0 (beta)
+**Version:** 0.5.1 (beta)
 
 ![GIMP with a finished 6-inch Trail Club transfer on a transparent background](https://raw.githubusercontent.com/TwelveTake-Studios/gimp-studio-mcp/main/images/hero.png)
 
@@ -215,7 +215,7 @@ A working setup ends with `OK`:
 plug-ins dir : C:\Users\you\AppData\Roaming\GIMP\3.2\plug-ins
 bridge       : INSTALLED (C:\Users\you\AppData\Roaming\GIMP\3.2\plug-ins\gimp-mcp-bridge\gimp-mcp-bridge.py) v0.5.0
 gimp-console : C:\Program Files\GIMP 3\bin\gimp-console-3.exe
-timeouts     : operation 120 s, start 60 s, connect 10 s
+timeouts     : operation 120 s, start 60 s (15 s with no plug-in found), connect 10 s
 live bridge  : none (no endpoint at C:\Users\you\AppData\Roaming\GIMP\3.2\mcp-bridge.json - start GIMP to test live)
 
 OK
@@ -601,9 +601,16 @@ Run `gimp-mcp install-plugin --force`, then restart GIMP.
 The plug-in in GIMP and the server do not match. Run `gimp-mcp install-plugin --force`, then
 restart GIMP.
 
+### "the GIMP plug-in is not installed in ..."
+The server started a background GIMP but found the plug-in in none of GIMP's profile folders, so it
+stopped waiting after 15 seconds. Run `gimp-mcp install-plugin`, restart GIMP if it is open, then
+try again. If you installed the plug-in in another folder that GIMP loads plug-ins from, raise
+`GIMP_MCP_MISSING_PLUGIN_TIMEOUT` so GIMP has time to start.
+
 ### The first request is slow
 With GIMP closed, the server starts a background GIMP on the first request. That can take up to a
-minute (`GIMP_MCP_START_TIMEOUT`, default 60 seconds).
+minute (`GIMP_MCP_START_TIMEOUT`, default 60 seconds). When the plug-in is not installed, the
+server stops after 15 seconds instead and says how to install it.
 
 ### "operation exceeded 120.0s"
 A very large image or filter took longer than the limit. Raise `GIMP_MCP_OPERATION_TIMEOUT`.
@@ -627,6 +634,7 @@ GIMP is installed somewhere the server does not look. Set `GIMP_MCP_EXE` to the 
 | `GIMP_MCP_NO_EXEC` | unset | `1`, `true`, `yes` or `on` leaves out `gimp_exec`. See [Limiting What the Assistant Can Reach](#limiting-what-the-assistant-can-reach) |
 | `GIMP_MCP_OPERATION_TIMEOUT` | `120` | Seconds one GIMP operation may run before it returns a timeout error |
 | `GIMP_MCP_START_TIMEOUT` | `60` | Seconds to wait for a background GIMP to start |
+| `GIMP_MCP_MISSING_PLUGIN_TIMEOUT` | `15` | Seconds to wait for a background GIMP to start when the plug-in is in none of GIMP's profile folders |
 | `GIMP_MCP_CONNECT_TIMEOUT` | `10` | Seconds to wait when connecting to GIMP |
 | `GIMP_MCP_EXE` | found automatically | Path to GIMP's `gimp-console` executable |
 | `GIMP3_DIRECTORY` | GIMP's default | GIMP's own setting for a non-default profile folder; the server, `install-plugin` and `doctor` use it |
